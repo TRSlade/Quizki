@@ -1,15 +1,15 @@
-# AnkiLearn
+# Quizki
 
 A friendlier, Quizlet-style app built on **Anki's own open-source engine**.
 
-AnkiLearn uses the official `anki` Python package, the same Rust backend that runs
+Quizki uses the official `anki` Python package, the same Rust backend that runs
 Anki desktop. Your decks are real Anki collections. Anki's spaced-repetition
 scheduler (including FSRS if you turn it on in Anki), note types, media, `.apkg`
 import/export and AnkiWeb sync all work exactly as they do in Anki.
 
 ## Start it
 
-Double-click **`Start AnkiLearn.bat`**. The first run installs what it needs, then
+Double-click **`Start Quizki.bat`**. The first run installs what it needs, then
 your browser opens at http://127.0.0.1:5173. Close the console window to quit.
 
 (Manual way: `python -m venv .venv`, `.venv\Scripts\pip install -r requirements.txt`, `.venv\Scripts\python run.py`.)
@@ -18,16 +18,16 @@ your browser opens at http://127.0.0.1:5173. Close the console window to quit.
 
 | Platform | How to build | What you hand out |
 |---|---|---|
-| Windows | `packaging\build_windows.bat` | `dist\AnkiLearn.exe`, one file of about 26 MB with no install needed |
-| Mac | on a Mac: `bash packaging/build_mac.sh`, or the cloud build below | `dist/AnkiLearn-mac-arm64.zip` (Apple Silicon) / `-x86_64.zip` (Intel) |
+| Windows | `packaging\build_windows.bat` | `dist\Quizki.exe`, one file of about 26 MB with no install needed |
+| Mac | on a Mac: `bash packaging/build_mac.sh`, or the cloud build below | `dist/Quizki-mac-arm64.zip` (Apple Silicon) / `-x86_64.zip` (Intel) |
 
 **Cloud build (no Mac needed):** push this folder to a **private** GitHub repo, then open
-**Actions → Build AnkiLearn apps → Run workflow**. A few minutes later, the run's
+**Actions → Build Quizki apps → Run workflow**. A few minutes later, the run's
 *Artifacts* section has the Windows .exe and both Mac versions. Nobody else can see the repo.
 
 The apps are unsigned (signing costs money: about $99/yr for Apple, more for Windows), so on first launch:
 * **Windows:** "Windows protected your PC" → **More info → Run anyway**.
-* **Mac:** unzip, drag AnkiLearn to Applications, double-click. When macOS says it can't verify the app, open
+* **Mac:** unzip, drag Quizki to Applications, double-click. When macOS says it can't verify the app, open
   **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once.
 
 Every classmate gets their own private collection, streaks and progress. Share decks as `.apkg`
@@ -53,15 +53,16 @@ by paste or drag-and-drop, an optional reversed card, inline editing and search.
 
 ## Where your data lives
 
-* Default collection: `%APPDATA%\AnkiLearn\collection.anki2` on Windows, `~/Library/Application Support/AnkiLearn/` on Mac
+* Default collection: `%APPDATA%\Quizki\collection.anki2` on Windows, `~/Library/Application Support/Quizki/` on Mac
   (media goes in `collection.media` next to it). If you ran the source version with Microsoft Store Python, the first launch
   of the .exe copies your decks over from Store Python's hidden folder automatically.
+* The app used to be called AnkiLearn. On first launch, Quizki moves an existing `AnkiLearn` data folder over to `Quizki`.
 * Learn-mode progress and streak activity are stored in the collection's own config,
   so they sync through AnkiWeb with everything else. Anki ignores these keys.
 * **Using your existing Anki decks:** either log in to AnkiWeb under Settings (recommended),
   or point *Collection file* at `%APPDATA%\Anki2\User 1\collection.anki2`. **Close Anki
   desktop first**, because both apps can't have the file open at the same time.
-* Anything AnkiLearn doesn't have a screen for (custom note types and card templates,
+* Anything Quizki doesn't have a screen for (custom note types and card templates,
   deck option presets, FSRS tuning, add-ons, the full browser) still works: sync, or
   open the same collection in Anki desktop and it's all there.
 
@@ -69,8 +70,8 @@ by paste or drag-and-drop, an optional reversed card, inline editing and search.
 
 ```
 run.py               starts the server and opens the browser
-ankilearn/core.py    wrapper around anki.collection.Collection (scheduler, decks, sync, stats)
-ankilearn/server.py  Flask JSON API + static file serving
+quizki/core.py    wrapper around anki.collection.Collection (scheduler, decks, sync, stats)
+quizki/server.py  Flask JSON API + static file serving
 static/              single-page frontend (no build step)
   app.js             router, home, deck, create/edit, settings, sync
   study.js           Learn, Flashcards, Spaced review, Match
@@ -80,4 +81,4 @@ static/              single-page frontend (no build step)
 ## License note
 
 Anki is licensed under AGPL-3.0, and this app links against it. That's fine for personal use.
-If you distribute or host AnkiLearn for others, it must be released under the AGPL too.
+If you distribute or host Quizki for others, it must be released under the AGPL too.

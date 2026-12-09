@@ -1,7 +1,7 @@
 # Builds the Windows .exe and the Mac apps on GitHub's machines.
 # Works in a PRIVATE repo. Run it from the repo's Actions tab ("Run workflow"),
 # then download the files from the run's "Artifacts" section.
-name: Build AnkiLearn apps
+name: Build Quizki apps
 
 on:
   workflow_dispatch:
@@ -13,11 +13,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            name: AnkiLearn-windows
+            name: Quizki-windows
           - os: macos-latest        # Apple Silicon (M1/M2/M3/M4)
-            name: AnkiLearn-mac-apple-silicon
+            name: Quizki-mac-apple-silicon
           - os: macos-15-intel      # older Intel Macs
-            name: AnkiLearn-mac-intel
+            name: Quizki-mac-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,6 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: |
-            dist/AnkiLearn.exe
-            dist/AnkiLearn-mac-*.zip
+            dist/Quizki.exe
+            dist/Quizki-mac-*.zip
           if-no-files-found: error

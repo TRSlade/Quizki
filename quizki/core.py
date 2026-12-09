@@ -28,32 +28,54 @@ from anki.collection import (
 from anki.scheduler.v3 import CardAnswer
 from anki.sound import AVTag, SoundOrVideoTag
 
-def _app_dir() -> Path:
+def _app_dir(name: str = "Quizki") -> Path:
     if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA", Path.home())) / "AnkiLearn"
+        return Path(os.environ.get("APPDATA", Path.home())) / name
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "AnkiLearn"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "AnkiLearn"
+        return Path.home() / "Library" / "Application Support" / name
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / name
+
+
+def _migrate_old_name(new: Path, old: Path) -> None:
+    """The app used to be called AnkiLearn: move that data folder over once."""
+    if new.exists() or not old.is_dir():
+        return
+    try:
+        old.rename(new)
+    except OSError:
+        shutil.copytree(old, new)
+    settings = new / "settings.json"
+    if settings.exists():  # a custom collection path that pointed inside the old folder
+        try:
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            path = data.get("collection_path") or ""
+            if path.lower().startswith(str(old).lower()):
+                data["collection_path"] = str(new) + path[len(str(old)):]
+                settings.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
 
 
 APP_DIR = _app_dir()
+_migrate_old_name(APP_DIR, _app_dir("AnkiLearn"))
 SETTINGS_FILE = APP_DIR / "settings.json"
 
 
 def migrate_store_python_data() -> None:
     """The Microsoft Store build of Python silently redirects %APPDATA% writes into its
-    own package folder. If the user ran AnkiLearn from source that way, the packaged
+    own package folder. If the user ran Quizki from source that way, the packaged
     .exe (which sees the real %APPDATA%) would start empty - so copy that data over once."""
     if sys.platform != "win32" or (APP_DIR / "collection.anki2").exists():
         return
     local = Path(os.environ.get("LOCALAPPDATA", ""))
-    for old in sorted(local.glob("Packages/PythonSoftwareFoundation.Python.*/LocalCache/Roaming/AnkiLearn")):
+    olds = [o for n in ("Quizki", "AnkiLearn") for o in sorted(local.glob(f"Packages/PythonSoftwareFoundation.Python.*/LocalCache/Roaming/{n}"))]
+    for old in olds:
         if (old / "collection.anki2").exists():
             shutil.copytree(old, APP_DIR, dirs_exist_ok=True)
             return
 DEFAULT_COL = APP_DIR / "collection.anki2"
 
-LEARN_KEY = "ankilearn_learn"  # stored inside the collection config, so it syncs
+LEARN_KEY = "ankilearn_learn"  # stored inside the collection config, so it syncs (old name kept so existing progress carries over)
 ACTIVITY_KEY = "ankilearn_activity"
 
 RATINGS = {
@@ -216,12 +238,12 @@ class Engine:
         self.lock = threading.RLock()
         self.col: Collection | None = None
         self.review_cache: dict[int, tuple] = {}  # card id -> (card, states)
-        if getattr(sys, "frozen", False) and not os.environ.get("ANKILEARN_COLLECTION"):
+        if getattr(sys, "frozen", False) and not os.environ.get("QUIZKI_COLLECTION"):
             try:
                 migrate_store_python_data()
             except Exception:
                 pass
-        self.open(os.environ.get("ANKILEARN_COLLECTION") or load_settings().get("collection_path") or str(DEFAULT_COL))
+        self.open(os.environ.get("QUIZKI_COLLECTION") or load_settings().get("collection_path") or str(DEFAULT_COL))
 
     # -- lifecycle
     def open(self, path: str) -> None:
@@ -246,7 +268,7 @@ class Engine:
                 self.col = None
 
     def _seed_example(self) -> None:
-        did = self.create_deck("Welcome to AnkiLearn")
+        did = self.create_deck("Welcome to Quizki")
         pairs = [
             ("Spaced repetition", "Reviewing material at growing intervals right before you'd forget it"),
             ("Active recall", "Pulling an answer from memory instead of re-reading it"),

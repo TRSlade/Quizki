@@ -1,4 +1,4 @@
-"""HTTP API + static frontend for AnkiLearn."""
+"""HTTP API + static frontend for Quizki."""
 
 from __future__ import annotations
 

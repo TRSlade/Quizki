@@ -1,4 +1,4 @@
-"""Draw the AnkiLearn icon (packaging/icon.png + icon.ico). Run before building."""
+"""Draw the Quizki icon (packaging/icon.png + icon.ico). Run before building."""
 
 from pathlib import Path
 

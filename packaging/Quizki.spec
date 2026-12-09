@@ -1,6 +1,6 @@
-# PyInstaller recipe for AnkiLearn.
-#   Windows: a single AnkiLearn.exe          (packaging\build_windows.bat)
-#   macOS:   AnkiLearn.app                     (packaging/build_mac.sh)
+# PyInstaller recipe for Quizki.
+#   Windows: a single Quizki.exe          (packaging\build_windows.bat)
+#   macOS:   Quizki.app                     (packaging/build_mac.sh)
 import sys
 from pathlib import Path
 
@@ -25,19 +25,19 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 if sys.platform == "darwin":
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="AnkiLearn", console=False, icon=str(ROOT / "packaging" / "icon.png"))
-    coll = COLLECT(exe, a.binaries, a.datas, name="AnkiLearn")
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Quizki", console=False, icon=str(ROOT / "packaging" / "icon.png"))
+    coll = COLLECT(exe, a.binaries, a.datas, name="Quizki")
     app = BUNDLE(
         coll,
-        name="AnkiLearn.app",
+        name="Quizki.app",
         icon=str(ROOT / "packaging" / "icon.png"),
-        bundle_identifier="app.ankilearn.desktop",
+        bundle_identifier="app.quizki.desktop",
         info_plist={"CFBundleShortVersionString": "1.0.0", "NSHighResolutionCapable": True},
     )
 else:
     exe = EXE(
         pyz, a.scripts, a.binaries, a.datas, [],
-        name="AnkiLearn",
+        name="Quizki",
         console=False,
         icon=str(ROOT / "packaging" / "icon.ico"),
         upx=False,

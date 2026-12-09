@@ -452,7 +452,7 @@
       stage.appendChild(h(`<div class="panel done-screen"><div class="emoji">🏆</div>
         <h1>You've mastered all ${items.length} cards!</h1>
         <p class="muted">${sessionTotal ? `This session: ${plural(sessionTotal, "answer")}, ${acc}% correct, best streak ${FX.best} 🔥` : "Every card in this deck is mastered."}</p>
-        <p class="muted">To keep them in memory for the long run, use <b>Spaced review</b> - Anki will bring each card back right before you'd forget it.</p>
+        <p class="muted">To keep them in memory for the long run, use <b>Spaced review</b> - Quizki will bring each card back right before you'd forget it.</p>
         <div class="row" style="justify-content:center;margin-top:20px">
           <a class="btn btn-primary btn-lg" href="#/deck/${id}/review">🧠 Spaced review</a>
           <button class="btn btn-lg" id="again">↺ Learn again</button>
@@ -672,7 +672,7 @@
         <h1>${reviewed ? "Session complete!" : "All caught up!"}</h1>
         ${reviewed ? `<p>You reviewed <b>${plural(reviewed, "card")}</b> · ${acc}% remembered · best streak <b>${FX.best} 🔥</b></p>` : ""}
         <p class="muted">${cur.learnRemaining ? `${plural(cur.learnRemaining, "card")} you're still learning will come back ${mins ? `in about ${plural(mins, "minute")}` : "soon"}. Stay on this page and they'll show up.` :
-          "Anki will bring cards back when it's the best time to review them. Come back tomorrow to keep your streak!"}</p>
+          "Quizki will bring cards back when it's the best time to review them. Come back tomorrow to keep your streak!"}</p>
         <div class="row" style="justify-content:center;margin-top:18px">
           <a class="btn btn-primary" href="#/deck/${id}/learn">🎯 Learn mode</a><a class="btn" href="#/deck/${id}/match">⚡ Match</a><a class="btn" href="#/">Home</a></div></div>`));
       if (reviewed) FX.celebrate("Done for today! 🎉", `${plural(reviewed, "card")} reviewed`);

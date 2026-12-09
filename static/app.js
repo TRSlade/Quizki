@@ -1,4 +1,4 @@
-/* AnkiLearn - core helpers, router, home / deck / create / settings views. */
+/* Quizki - core helpers, router, home / deck / create / settings views. */
 const App = (() => {
   const view = document.getElementById("view");
   const routes = [];
@@ -321,7 +321,7 @@ const App = (() => {
       <div class="modes">
         <a class="mode feature" href="#/deck/${id}/learn"><span class="ico">🎯</span><b>Learn</b><small>Multiple choice → typing, until you master it</small></a>
         <a class="mode" href="#/deck/${id}/flashcards"><span class="ico">🃏</span><b>Flashcards</b><small>Flip through and sort what you know</small></a>
-        <a class="mode" href="#/deck/${id}/review"><span class="ico">🧠</span><b>Spaced review</b><small>${dueN ? `${dueN} due · Anki's scheduler` : "All caught up!"}</small></a>
+        <a class="mode" href="#/deck/${id}/review"><span class="ico">🧠</span><b>Spaced review</b><small>${dueN ? `${dueN} due · smart scheduling` : "All caught up!"}</small></a>
         <a class="mode" href="#/deck/${id}/match"><span class="ico">⚡</span><b>Match</b><small>Race the clock pairing cards</small></a>
       </div>
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Cards in this deck (${notes.length})</h2><span class="spacer"></span>
