@@ -59,8 +59,10 @@ const App = (() => {
   }
 
   /* field HTML <-> display HTML (Anki stores bare media filenames) */
-  const toDisplay = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])(?!https?:|data:|\/)([^"']+)\2/gi, (m, a, q, f) => `${a}${q}/media/${f}${q}`);
-  const toStore = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])\/media\/([^"']+)\2/gi, (m, a, q, f) => `${a}${q}${decodeURIComponent(f)}${q}`)
+  // media URLs are relative ("media/x.png") so the app also works from a sub-folder on the web
+  const toDisplay = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])(?![a-z][a-z0-9+.-]*:|\/|media\/)([^"']+)\2/gi, (m, a, q, f) => `${a}${q}media/${f}${q}`);
+  const unurl = f => { try { return decodeURIComponent(f); } catch (e) { return f; } };
+  const toStore = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])\/?media\/([^"']+)\2/gi, (m, a, q, f) => `${a}${q}${unurl(f)}${q}`)
     .replace(/<br>$/, "").replace(/^(<br\s*\/?>|\s|&nbsp;)+$/i, "");
 
   /** Classes that apply a note type's own (scoped) Anki CSS to card content. */
@@ -71,7 +73,7 @@ const App = (() => {
   const nt = mid => (mid ? `nt-${mid}` : "") + (isDark() ? " nightMode night_mode" : "");
   function reloadNotetypeCss() {
     const link = document.getElementById("ntcss");
-    if (link) link.href = "/api/notetype.css?t=" + Date.now();
+    if (link) link.href = "api/notetype.css?t=" + Date.now();
   }
 
   /** Make a contenteditable field: plain-text paste, image paste/drop uploads into Anki's media folder. */
@@ -84,7 +86,7 @@ const App = (() => {
         const fd = new FormData();
         fd.append("file", f, f.name && f.name !== "image.png" ? f.name : `pasted-${Date.now()}.png`);
         try {
-          const r = await api("POST", "/api/media", fd);
+          const r = await api("POST", "api/media", fd);
           el.focus();
           document.execCommand("insertHTML", false, `<img src="${esc(r.url)}">`);
         } catch (e) { fail(e); }
@@ -106,7 +108,7 @@ const App = (() => {
 
   /* ------------------------------------------------ stats / streak */
   async function refreshStats() {
-    try { stats = await api("GET", "/api/stats"); paintStreak(); } catch (e) {}
+    try { stats = await api("GET", "api/stats"); paintStreak(); } catch (e) {}
     return stats;
   }
 
@@ -199,13 +201,15 @@ const App = (() => {
   }
 
   route("/", async () => {
-    const { decks, stats: s } = await api("GET", "/api/decks");
+    const { decks, stats: s } = await api("GET", "api/decks");
     stats = s; paintStreak();
     const due = decks.filter(d => d.depth === 0).reduce((a, d) => a + d.new + d.learn + d.review, 0);
     const lit = s.today > 0;
     view.appendChild(h(`<div>
       <h1>${greeting()}! 👋</h1>
       <p class="muted" style="margin-top:-4px">${due ? `You have <b>${plural(due, "card")}</b> ready for spaced review today.` : "You're all caught up on spaced review. Try Learn mode to master something new!"}</p>
+      ${s.backupDue ? `<div class="panel row" style="margin-top:14px;padding:12px 16px;gap:12px"><span>💾 Your decks are saved only in this browser. ${s.lastBackup ? "It's been a while since your last backup." : "Download a backup so you never lose them."}</span>
+        <span class="spacer"></span><a class="btn btn-sm btn-primary" href="api/export" id="homeBackup">Download backup</a></div>` : ""}
       <div class="hero section" style="margin-top:20px">
         <div class="panel">
           <div class="streak-card">
@@ -265,6 +269,8 @@ const App = (() => {
         <div class="meter"><span class="m-good" style="width:${mpct}%"></span></div></div>
       </a>`));
     }
+    const hb = view.querySelector("#homeBackup");
+    if (hb) hb.addEventListener("click", () => { toast("Preparing your backup... check your downloads"); setTimeout(() => hb.closest(".panel").remove(), 400); });
     view.querySelector("#importBtn").onclick = importDialog;
     view.querySelector("#quizletBtn").onclick = () => { openQuizletOnCreate = true; go("/create"); };
   });
@@ -286,7 +292,7 @@ const App = (() => {
           box.querySelector("#go").disabled = true;
           try {
             const fd = new FormData(); fd.append("file", f);
-            const r = await api("POST", "/api/import", fd);
+            const r = await api("POST", "api/import", fd);
             close();
             toast(`Imported ${plural(r.new, "new note")}${r.updated ? `, updated ${r.updated}` : ""}${r.duplicate ? `, skipped ${r.duplicate} duplicates` : ""}`);
             FX.burst(innerWidth / 2, innerHeight / 3, 60);
@@ -299,14 +305,14 @@ const App = (() => {
 
   /* ------------------------------------------------ deck page */
   async function deckInfo(id) {
-    const { decks } = await api("GET", "/api/decks");
+    const { decks } = await api("GET", "api/decks");
     const d = decks.find(x => String(x.id) === String(id));
     if (!d) throw new Error("That deck doesn't exist anymore.");
     return d;
   }
 
   route("/deck/:id", async ({ id }) => {
-    const [d, { notes }] = await Promise.all([deckInfo(id), api("GET", `/api/decks/${id}/notes`)]);
+    const [d, { notes }] = await Promise.all([deckInfo(id), api("GET", `api/decks/${id}/notes`)]);
     const dueN = d.new + d.learn + d.review;
     view.appendChild(h(`<div>
       <a href="#/" class="muted">← All decks</a>
@@ -341,7 +347,7 @@ const App = (() => {
             <div class="term-actions"><button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`);
       el.querySelector('[data-a="del"]').onclick = async () => {
         if (!(await confirmBox("Delete this card?", "This removes the note and its review history. You can't undo this here."))) return;
-        try { await api("DELETE", `/api/notes/${n.id}`); el.remove(); toast("Card deleted"); } catch (e) { fail(e); }
+        try { await api("DELETE", `api/notes/${n.id}`); el.remove(); toast("Card deleted"); } catch (e) { fail(e); }
       };
       el.querySelector('[data-a="edit"]').onclick = () => editNote(n, el);
       el._text = (n.fields.join(" ") + " " + n.tags).replace(/<[^>]+>/g, " ").toLowerCase();
@@ -373,7 +379,7 @@ const App = (() => {
     card.querySelector('[data-a="cancel"]').onclick = () => render();
     card.querySelector('[data-a="save"]').onclick = async () => {
       try {
-        await api("PUT", `/api/notes/${n.id}`, { fields: eds.map(e => toStore(e.innerHTML)), tags: card.querySelector('[data-a="tags"]').value });
+        await api("PUT", `api/notes/${n.id}`, { fields: eds.map(e => toStore(e.innerHTML)), tags: card.querySelector('[data-a="tags"]').value });
         toast("Saved ✓");
         render();
       } catch (e) { fail(e); }
@@ -384,8 +390,8 @@ const App = (() => {
     modal(`<h2>${esc(d.short)}</h2>
       <div class="opt-group">
         <button class="btn" data-a="rename">✏️ Rename deck</button>
-        <a class="btn" href="/api/decks/${d.id}/export">⬇ Export as Anki deck (.apkg)</a>
-        <a class="btn" href="/api/decks/${d.id}/export?scheduling=0">⬇ Export for sharing (no progress)</a>
+        <a class="btn" href="api/decks/${d.id}/export">⬇ Export as Anki deck (.apkg)</a>
+        <a class="btn" href="api/decks/${d.id}/export?scheduling=0">⬇ Export for sharing (no progress)</a>
         <button class="btn" data-a="quizlet">📋 Export to Quizlet</button>
         <button class="btn" data-a="reset">↺ Reset Learn progress</button>
         <button class="btn btn-danger" data-a="delete">🗑️ Delete deck</button>
@@ -398,19 +404,19 @@ const App = (() => {
           <p class="muted" style="font-size:.85rem">Tip: use <b>::</b> to nest decks, like <i>Biology::Cells</i>.</p>
           <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ok">Save</button></div>`,
           (b, c) => { const i = b.querySelector("#nm"); b.querySelector("#ok").onclick = () => c(i.value); i.onkeydown = e => e.key === "Enter" && c(i.value); });
-        if (name && name.trim()) { try { await api("PATCH", `/api/decks/${d.id}`, { name: name.trim() }); render(); } catch (e) { fail(e); } }
+        if (name && name.trim()) { try { await api("PATCH", `api/decks/${d.id}`, { name: name.trim() }); render(); } catch (e) { fail(e); } }
       };
       box.querySelector('[data-a="quizlet"]').onclick = () => { close(); quizletExport(d).catch(fail); };
       box.querySelector('[data-a="reset"]').onclick = async () => {
         close();
         if (await confirmBox("Reset Learn progress?", "Your Learn mode mastery for this deck goes back to zero. Spaced-review scheduling is not affected.", "Reset")) {
-          await api("PUT", `/api/decks/${d.id}/learn`, { state: {} }); render(); toast("Learn progress reset");
+          await api("PUT", `api/decks/${d.id}/learn`, { state: {} }); render(); toast("Learn progress reset");
         }
       };
       box.querySelector('[data-a="delete"]').onclick = async () => {
         close();
         if (await confirmBox(`Delete "${d.short}"?`, `This deletes the deck and all ${d.total} cards in it, including subdecks.`)) {
-          try { await api("DELETE", `/api/decks/${d.id}`); toast("Deck deleted"); go("/"); } catch (e) { fail(e); }
+          try { await api("DELETE", `api/decks/${d.id}`); toast("Deck deleted"); go("/"); } catch (e) { fail(e); }
         }
       };
     });
@@ -526,7 +532,7 @@ const App = (() => {
 
   /** Export a deck as text Quizlet's Import box understands (Tab between term/definition, new line between cards). */
   async function quizletExport(d) {
-    const { items } = await api("GET", `/api/decks/${d.id}/items`);
+    const { items } = await api("GET", `api/decks/${d.id}/items`);
     const clean = s => String(s || "").replace(/[\t\r\n]+/g, " ").trim();
     const seen = new Set();
     const lines = [];
@@ -604,7 +610,7 @@ const App = (() => {
         if (!name) { toast("Give your deck a title first", true); view.querySelector("#title").focus(); return; }
         if (!cards.length) { toast("Add at least one card", true); return; }
         try {
-          const r = await api("POST", "/api/decks", { name, cards, reversed });
+          const r = await api("POST", "api/decks", { name, cards, reversed });
           FX.burst(innerWidth / 2, innerHeight / 3, 80);
           toast(`Created "${name}" with ${plural(cards.length, "card")} 🎉`);
           go(`/deck/${r.id}`);
@@ -612,7 +618,7 @@ const App = (() => {
       } else {
         if (!cards.length) { toast("Nothing to save yet", true); return; }
         try {
-          await api("POST", `/api/decks/${deckId}/notes`, { cards, reversed });
+          await api("POST", `api/decks/${deckId}/notes`, { cards, reversed });
           toast(`Added ${plural(cards.length, "card")} ✓`);
           go(`/deck/${deckId}`);
         } catch (e) { fail(e); }
@@ -628,7 +634,7 @@ const App = (() => {
 
   /* ------------------------------------------------ settings */
   route("/settings", async () => {
-    const s = await api("GET", "/api/settings");
+    const s = await api("GET", "api/settings");
     const theme = pref("al-theme", "system");
     view.appendChild(h(`<div>
       <h1>Settings</h1>
@@ -642,11 +648,21 @@ const App = (() => {
             <div class="row"><b style="min-width:140px">Daily goal</b><input type="number" min="1" class="input" id="goal" value="${s.dailyGoal}" style="max-width:110px"> cards per day</div>
           </div>
         </div>
-        <div class="panel"><h2>☁️ AnkiWeb sync</h2>
+        ${s.web ? `<div class="panel"><h2>💾 Your data</h2>
+          <p class="muted">Your decks and progress are saved in this browser on this device${s.usage ? ` (${(s.usage / 1048576).toFixed(1)} MB)` : ""}.
+          They don't move to your other devices, and clearing this site's data in your browser settings deletes them.</p>
+          <div class="opt-group">
+            <div class="row"><a class="btn btn-primary" id="backup" href="api/export">⬇ Download a backup (.apkg)</a></div>
+            <p class="muted" style="font-size:.9rem;margin:0">A backup holds all your decks, images and review progress. To restore it, or to move to another device, use <b>Import from Anki</b> there.
+            The desktop Quizki app and Anki open it too.</p>
+            <div class="row"><button class="btn" id="imp">⬆ Import an Anki deck or backup (.apkg)</button></div>
+            ${/iPhone|iPad|iPod/.test(navigator.userAgent) ? `<p class="muted" style="font-size:.9rem;margin:0"><b>On iPhone or iPad:</b> tap Share → <b>Add to Home Screen</b> and open Quizki from there. Safari may delete data from websites you haven't opened in a week; the home screen app keeps it.</p>` : ""}
+          </div>
+        </div>` : `<div class="panel"><h2>☁️ AnkiWeb sync</h2>
           <p class="muted">Sync with the same free account the Anki apps use (AnkiWeb, AnkiDroid, AnkiMobile).</p>
           <div id="syncBox"></div>
-        </div>
-        <div class="panel"><h2>Import & files</h2>
+        </div>`}
+        ${s.web ? "" : `<div class="panel"><h2>Import & files</h2>
           <div class="opt-group">
             <div class="row"><button class="btn" id="imp">⬆ Import an Anki deck (.apkg)</button></div>
             <div><b>Collection file</b>
@@ -655,7 +671,7 @@ const App = (() => {
               <div class="row"><input class="input" id="colPath" value="${esc(s.collection)}" style="flex:1"><button class="btn" id="colSave">Open</button></div>
             </div>
           </div>
-        </div>
+        </div>`}
         <div class="panel"><h2>⌨️ Keyboard shortcuts</h2>
           <div class="muted" style="display:grid;grid-template-columns:auto 1fr;gap:6px 16px">
             <span class="kbd">Space</span><span>Flip card / show answer</span>
@@ -680,10 +696,14 @@ const App = (() => {
     };
     view.querySelector("#snd").onchange = e => { setPref("al-sound", e.target.checked ? "1" : "0"); if (e.target.checked) FX.tone([660, 880], .08); };
     view.querySelector("#anim").onchange = e => { setPref("al-anim", e.target.checked ? "1" : "0"); if (e.target.checked) FX.burst(innerWidth / 2, innerHeight / 2, 40); };
-    view.querySelector("#goal").onchange = async e => { await api("PUT", "/api/settings", { dailyGoal: +e.target.value || 30 }); toast("Daily goal saved"); refreshStats(); };
+    view.querySelector("#goal").onchange = async e => { await api("PUT", "api/settings", { dailyGoal: +e.target.value || 30 }); toast("Daily goal saved"); refreshStats(); };
     view.querySelector("#imp").onclick = importDialog;
+    if (s.web) {
+      view.querySelector("#backup").addEventListener("click", () => toast("Preparing your backup... check your downloads"));
+      return;
+    }
     view.querySelector("#colSave").onclick = async () => {
-      try { await api("PUT", "/api/settings", { collection: view.querySelector("#colPath").value }); toast("Collection opened"); refreshStats(); reloadNotetypeCss(); }
+      try { await api("PUT", "api/settings", { collection: view.querySelector("#colPath").value }); toast("Collection opened"); refreshStats(); reloadNotetypeCss(); }
       catch (e) { fail(e); }
     };
     paintSync(view.querySelector("#syncBox"), s.syncUser);
@@ -700,7 +720,7 @@ const App = (() => {
           <a href="https://ankiweb.net/account/signup" target="_blank" rel="noopener">Create a free account</a></div></div>`;
     if (user) {
       box.querySelector("#syncNow").onclick = () => sync();
-      box.querySelector("#logout").onclick = async () => { await api("POST", "/api/sync/logout"); syncButton(false); paintSync(box, null); };
+      box.querySelector("#logout").onclick = async () => { await api("POST", "api/sync/logout"); syncButton(false); paintSync(box, null); };
     } else {
       const doLogin = async () => {
         const u = box.querySelector("#su").value.trim(), p = box.querySelector("#sp").value;
@@ -721,7 +741,7 @@ const App = (() => {
     btn && btn.classList.add("spin");
     if (!quiet) toast("Syncing with AnkiWeb...");
     try {
-      let r = await api("POST", "/api/sync", body);
+      let r = await api("POST", "api/sync", body);
       if (r.status === "full_sync_choice") {
         const choice = await modal(`<h2>Choose which copy to keep</h2>
           <p class="muted">${esc(r.message || "")} The decks on this computer and on AnkiWeb can't be merged automatically (this happens the first time you sync, or after big changes like deleting a note type).</p>
@@ -731,7 +751,7 @@ const App = (() => {
           </div><div class="actions"><button class="btn" data-close>Cancel</button></div>`);
         if (!choice) return false;
         toast(choice === "download" ? "Downloading from AnkiWeb..." : "Uploading to AnkiWeb...");
-        r = await api("POST", "/api/sync", { mode: choice });
+        r = await api("POST", "api/sync", { mode: choice });
       }
       if (r.status === "ok") {
         if (!quiet) toast(r.message || "Synced ✓");
@@ -759,10 +779,15 @@ const App = (() => {
 
   /* ------------------------------------------------ boot */
   async function boot() {
+    if (window.quizkiReady) {
+      // web version: wait for the in-browser storage worker, then load the card styles through it
+      try { await window.quizkiReady; } catch (e) { return; }
+      reloadNotetypeCss();
+    }
     render();
     refreshStats();
     try {
-      const s = await api("GET", "/api/settings");
+      const s = await api("GET", "api/settings");
       if (s.syncUser) { syncButton(true); sync({}, true); }
     } catch (e) {}
   }

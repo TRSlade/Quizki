@@ -1,0 +1,39 @@
+# Publishes the web version of Quizki to GitHub Pages whenever the app's files change.
+# One-time setup: repo Settings -> Pages -> Source: "GitHub Actions".
+# (GitHub Pages is free for public repos; private repos need a paid GitHub plan.)
+name: Publish website
+
+on:
+  push:
+    branches: [main]
+    paths: ["static/**", "web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the site
+        run: python web/build_site.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -23,7 +23,7 @@
   function flushActivity() {
     if (!pendingActivity) return;
     const n = pendingActivity; pendingActivity = 0;
-    api("POST", "/api/activity", { count: n }).catch(() => {});
+    api("POST", "api/activity", { count: n }).catch(() => {});
   }
   addEventListener("beforeunload", flushActivity);
 
@@ -151,7 +151,7 @@
 
   route("/deck/:id/learn", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items, learn } = await api("GET", `/api/decks/${id}/items`);
+    const { items, learn } = await api("GET", `api/decks/${id}/items`);
     if (items.length < 2) return notEnough(d, 2, "Learn mode");
 
     const st = { levels: { ...(learn.levels || {}) }, opts: { ...DEFAULT_OPTS, ...(learn.opts || {}) }, rounds: learn.rounds || 0 };
@@ -173,7 +173,7 @@
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         unsaved = 0;
-        api("PUT", `/api/decks/${id}/learn`, { state: st }).catch(fail);
+        api("PUT", `api/decks/${id}/learn`, { state: st }).catch(fail);
       }, 600);
     }
 
@@ -487,13 +487,13 @@
       }).then(() => { round = null; startRound(); });
 
     startRound();
-    return () => { onKey(null); if (unsaved) { clearTimeout(saveTimer); api("PUT", `/api/decks/${id}/learn`, { state: st }).catch(() => {}); } flushActivity(); };
+    return () => { onKey(null); if (unsaved) { clearTimeout(saveTimer); api("PUT", `api/decks/${id}/learn`, { state: st }).catch(() => {}); } flushActivity(); };
   });
 
   /* ================================================================ FLASHCARDS */
   route("/deck/:id/flashcards", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = await api("GET", `/api/decks/${id}/items`);
+    const { items } = await api("GET", `api/decks/${id}/items`);
     if (!items.length) return notEnough(d, 1, "Flashcards");
 
     let deck = items.slice(), idx = 0, flipped = false;
@@ -604,7 +604,7 @@
 
     async function load() {
       clearTimeout(refreshTimer);
-      cur = await api("GET", `/api/decks/${id}/review`);
+      cur = await api("GET", `api/decks/${id}/review`);
       revealed = false;
       stage.innerHTML = "";
       top.querySelector("#undo").disabled = !answeredAny;
@@ -642,7 +642,7 @@
       if (busy || !revealed) return;
       busy = true;
       try {
-        await api("POST", "/api/review/answer", { id: cur.id, rating: r });
+        await api("POST", "api/review/answer", { id: cur.id, rating: r });
         reviewed++; answeredAny = true;
         if (r > 1) { right++; FX.correct(btn); } else FX.wrong(stage.querySelector(".q-card"));
         App.bumpToday(1);
@@ -655,7 +655,7 @@
       if (!answeredAny || busy) return;
       busy = true;
       try {
-        await api("POST", "/api/undo");
+        await api("POST", "api/undo");
         reviewed = Math.max(0, reviewed - 1);
         if (App.stats) App.stats.today = Math.max(0, App.stats.today - 1);
         FX.reset();
@@ -694,7 +694,7 @@
   /* ================================================================ MATCH */
   route("/deck/:id/match", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = await api("GET", `/api/decks/${id}/items`);
+    const { items } = await api("GET", `api/decks/${id}/items`);
     const usable = [];
     const seen = new Set();
     for (const it of shuffle(items)) {

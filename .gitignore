@@ -6,3 +6,5 @@ dist/
 .venv-mac/
 packaging/icon.png
 packaging/icon.ico
+
+site/

@@ -21,9 +21,9 @@ your browser opens at http://127.0.0.1:5173. Close the console window to quit.
 | Windows | `packaging\build_windows.bat` | `dist\Quizki.exe`, one file of about 26 MB with no install needed |
 | Mac | on a Mac: `bash packaging/build_mac.sh`, or the cloud build below | `dist/Quizki-mac-arm64.zip` (Apple Silicon) / `-x86_64.zip` (Intel) |
 
-**Cloud build (no Mac needed):** push this folder to a **private** GitHub repo, then open
+**Cloud build (no Mac needed):** push this folder to GitHub, then open
 **Actions → Build Quizki apps → Run workflow**. A few minutes later, the run's
-*Artifacts* section has the Windows .exe and both Mac versions. Nobody else can see the repo.
+*Artifacts* section has the Windows .exe and both Mac versions.
 
 The apps are unsigned (signing costs money: about $99/yr for Apple, more for Windows), so on first launch:
 * **Windows:** "Windows protected your PC" → **More info → Run anyway**.
@@ -32,6 +32,23 @@ The apps are unsigned (signing costs money: about $99/yr for Apple, more for Win
 
 Every classmate gets their own private collection, streaks and progress. Share decks as `.apkg`
 files (deck → More → Export), or through Quizlet-style text export.
+
+## Web version (nothing to install)
+
+The same app also runs as a website, for example `https://<your-github-name>.github.io/Quizki/`.
+It works on phones too: on iPhone, tap **Share → Add to Home Screen** to get an app icon.
+
+* The `.github/workflows/pages.yml` workflow publishes it whenever `static/` or `web/` changes.
+  One-time setup: **Settings → Pages → Source: GitHub Actions**. GitHub Pages is free for public repos.
+* Build it locally with `python web/build_site.py` (output in `site/`). To try it, run
+  `python -m http.server` in the repo folder and open http://localhost:8000/site/.
+* `web/sw.js` is a service worker that stands in for the Python server: it answers the page's `api/` and
+  `media/` requests from the browser's own storage (IndexedDB), using `web/engine/`. That code covers rendering
+  Anki templates, the scheduler (Anki's classic SM-2 with default options), and reading and writing `.apkg` files.
+  It also caches the app so it opens offline.
+* Each person's decks stay in their own browser, on that device. **Settings → Download a backup** saves
+  everything (including Learn progress and streak days) as an `.apkg` that the web version, the desktop app and Anki can all open.
+* Not in the web version: AnkiWeb sync (AnkiWeb doesn't accept requests from websites), FSRS, and custom deck options.
 
 ## What's inside
 
@@ -76,6 +93,11 @@ static/              single-page frontend (no build step)
   app.js             router, home, deck, create/edit, settings, sync
   study.js           Learn, Flashcards, Spaced review, Match
   fx.js              confetti, combo streaks, banners, sounds
+web/                 the web version (see "Web version" above)
+  build_site.py      assembles site/ for GitHub Pages
+  sw.js, boot.js     service worker + its start-up script
+  engine/            in-browser storage, card rendering, scheduler, .apkg import/export
+  vendor/            sql.js, JSZip, fzstd (MIT licensed)
 ```
 
 ## License note
