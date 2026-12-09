@@ -1,0 +1,775 @@
+/* AnkiLearn - core helpers, router, home / deck / create / settings views. */
+const App = (() => {
+  const view = document.getElementById("view");
+  const routes = [];
+  let cleanup = null;
+  let keyHandler = null;
+  let stats = null;
+
+  /* ------------------------------------------------ helpers */
+  async function api(method, url, body) {
+    const opts = { method, headers: {} };
+    if (body instanceof FormData) opts.body = body;
+    else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+    const r = await fetch(url, opts);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+    return data;
+  }
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+  function toast(msg, err = false) {
+    const el = h(`<div class="toast ${err ? "err" : ""}">${esc(msg)}</div>`);
+    document.getElementById("toasts").appendChild(el);
+    setTimeout(() => el.remove(), err ? 5000 : 3000);
+  }
+
+  function fail(e) { console.error(e); toast(e.message || String(e), true); }
+
+  /** Show a modal; resolves with the value passed to close(). */
+  function modal(inner, setup) {
+    const wrap = document.getElementById("modal");
+    wrap.innerHTML = "";
+    const box = h(`<div class="modal" role="dialog" aria-modal="true">${inner}</div>`);
+    wrap.appendChild(box);
+    wrap.hidden = false;
+    return new Promise(resolve => {
+      const close = v => { wrap.hidden = true; wrap.innerHTML = ""; document.removeEventListener("keydown", onKey, true); resolve(v); };
+      const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); close(null); } };
+      document.addEventListener("keydown", onKey, true);
+      wrap.onclick = e => { if (e.target === wrap) close(null); };
+      box.querySelectorAll("[data-close]").forEach(b => (b.onclick = () => close(b.dataset.close || null)));
+      setup && setup(box, close);
+      const f = box.querySelector("[autofocus]") || box.querySelector("input, textarea, .btn-primary");
+      f && f.focus();
+    });
+  }
+
+  function confirmBox(title, text, okLabel = "Delete", danger = true) {
+    return modal(`<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p>
+      <div class="actions"><button class="btn" data-close>Cancel</button>
+      <button class="btn ${danger ? "btn-primary" : "btn-primary"}" data-close="ok" style="${danger ? "background:var(--bad);border-color:var(--bad)" : ""}">${esc(okLabel)}</button></div>`)
+      .then(v => v === "ok");
+  }
+
+  /* field HTML <-> display HTML (Anki stores bare media filenames) */
+  const toDisplay = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])(?!https?:|data:|\/)([^"']+)\2/gi, (m, a, q, f) => `${a}${q}/media/${f}${q}`);
+  const toStore = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])\/media\/([^"']+)\2/gi, (m, a, q, f) => `${a}${q}${decodeURIComponent(f)}${q}`)
+    .replace(/<br>$/, "").replace(/^(<br\s*\/?>|\s|&nbsp;)+$/i, "");
+
+  /** Classes that apply a note type's own (scoped) Anki CSS to card content. */
+  function isDark() {
+    const t = document.documentElement.dataset.theme;
+    return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  const nt = mid => (mid ? `nt-${mid}` : "") + (isDark() ? " nightMode night_mode" : "");
+  function reloadNotetypeCss() {
+    const link = document.getElementById("ntcss");
+    if (link) link.href = "/api/notetype.css?t=" + Date.now();
+  }
+
+  /** Make a contenteditable field: plain-text paste, image paste/drop uploads into Anki's media folder. */
+  function editable(el) {
+    el.contentEditable = "true";
+    el.classList.add("edit");
+    const insertImages = async files => {
+      for (const f of files) {
+        if (!f.type.startsWith("image/")) continue;
+        const fd = new FormData();
+        fd.append("file", f, f.name && f.name !== "image.png" ? f.name : `pasted-${Date.now()}.png`);
+        try {
+          const r = await api("POST", "/api/media", fd);
+          el.focus();
+          document.execCommand("insertHTML", false, `<img src="${esc(r.url)}">`);
+        } catch (e) { fail(e); }
+      }
+    };
+    el.addEventListener("paste", e => {
+      const files = [...(e.clipboardData?.files || [])];
+      e.preventDefault();
+      if (files.length) return insertImages(files);
+      const text = e.clipboardData.getData("text/plain");
+      document.execCommand("insertText", false, text);
+    });
+    el.addEventListener("drop", e => {
+      const files = [...(e.dataTransfer?.files || [])];
+      if (files.length) { e.preventDefault(); insertImages(files); }
+    });
+    return el;
+  }
+
+  /* ------------------------------------------------ stats / streak */
+  async function refreshStats() {
+    try { stats = await api("GET", "/api/stats"); paintStreak(); } catch (e) {}
+    return stats;
+  }
+
+  function paintStreak() {
+    if (!stats) return;
+    const pill = document.getElementById("dayStreak");
+    pill.querySelector("b").textContent = stats.streak;
+    pill.classList.toggle("lit", stats.today > 0);
+    pill.title = stats.today > 0 ? `${stats.streak}-day streak - you studied today!` : `Study today to keep your ${stats.streak}-day streak`;
+  }
+
+  /** Count study activity locally so goal / streak celebrations are instant. */
+  function bumpToday(n = 1) {
+    if (!stats) return;
+    const before = stats.today;
+    const wasBurning = before === 0 && Forest.isBurning(stats);
+    stats.today += n;
+    if (stats.todayDate) stats.days = { ...stats.days, [stats.todayDate]: (stats.days?.[stats.todayDate] || 0) + n };
+    if (before === 0) {
+      stats.streak += 1;
+      setTimeout(() => wasBurning
+        ? FX.banner("🌧️ Rain!", "You put out the forest fire - check your forest on Home")
+        : FX.banner(`🔥 Day ${stats.streak}!`, stats.streak === 1 ? "Streak started - a tree is planted 🌱" : "Streak extended - a new tree is planted 🌱"), 400);
+    }
+    if (before < stats.dailyGoal && stats.today >= stats.dailyGoal) {
+      setTimeout(() => FX.celebrate("Daily goal! 🎯", `${stats.dailyGoal} cards studied today`), 900);
+    }
+    paintStreak();
+  }
+
+  /* ------------------------------------------------ router */
+  function route(pattern, fn) { routes.push([new RegExp("^" + pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)") + "$"), fn]); }
+
+  function onKey(fn) { keyHandler = fn; }
+  document.addEventListener("keydown", e => {
+    if (!keyHandler || !document.getElementById("modal").hidden) return;
+    const tag = (e.target.tagName || "").toLowerCase();
+    if ((tag === "input" || tag === "textarea" || e.target.isContentEditable) && e.key !== "Enter" && e.key !== "Escape") return;
+    keyHandler(e);
+  });
+
+  async function render() {
+    const path = location.hash.replace(/^#/, "") || "/";
+    if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
+    keyHandler = null;
+    FX.reset();
+    document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("active",
+      (a.dataset.nav === "home" && path === "/") || (a.dataset.nav === "create" && path === "/create")));
+    for (const [re, fn] of routes) {
+      const m = path.match(re);
+      if (m) {
+        view.innerHTML = "";
+        window.scrollTo(0, 0);
+        try { cleanup = (await fn(m.groups || {})) || null; } catch (e) { fail(e); view.innerHTML = `<div class="empty"><div class="emoji">😵</div><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><a class="btn" href="#/">Go home</a></div>`; }
+        return;
+      }
+    }
+    location.hash = "#/";
+  }
+  addEventListener("hashchange", render);
+
+  const go = path => { if (location.hash === "#" + path) render(); else location.hash = "#" + path; };
+
+  /* ------------------------------------------------ home */
+  function heatmapHtml(days) {
+    const today = new Date();
+    const cells = [];
+    const start = new Date(today);
+    start.setDate(start.getDate() - 20 * 7 + 1);
+    start.setDate(start.getDate() - start.getDay()); // start on a Sunday so rows line up by weekday
+    for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
+      const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const n = days[local] || 0;
+      const l = n === 0 ? 0 : n < 10 ? 1 : n < 30 ? 2 : n < 80 ? 3 : 4;
+      cells.push(`<i data-l="${l}" title="${local}: ${plural(n, "card")}"></i>`);
+    }
+    return `<div class="heatmap">${cells.join("")}</div>`;
+  }
+
+  function ring(value, goal) {
+    const r = 38, c = 2 * Math.PI * r, pct = Math.min(1, value / goal);
+    return `<svg class="ring" viewBox="0 0 92 92"><circle class="track" cx="46" cy="46" r="${r}"/>
+      <circle class="bar" cx="46" cy="46" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}"/>
+      <text x="46" y="53" text-anchor="middle">${pct >= 1 ? "✓" : Math.round(pct * 100) + "%"}</text></svg>`;
+  }
+
+  function greeting() {
+    const hr = new Date().getHours();
+    return hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+  }
+
+  route("/", async () => {
+    const { decks, stats: s } = await api("GET", "/api/decks");
+    stats = s; paintStreak();
+    const due = decks.filter(d => d.depth === 0).reduce((a, d) => a + d.new + d.learn + d.review, 0);
+    const lit = s.today > 0;
+    view.appendChild(h(`<div>
+      <h1>${greeting()}! 👋</h1>
+      <p class="muted" style="margin-top:-4px">${due ? `You have <b>${plural(due, "card")}</b> ready for spaced review today.` : "You're all caught up on spaced review. Try Learn mode to master something new!"}</p>
+      <div class="hero section" style="margin-top:20px">
+        <div class="panel">
+          <div class="streak-card">
+            <div class="big-flame ${lit ? "lit" : ""}">🔥</div>
+            <div>
+              <div class="streak-num">${plural(s.streak, "day")}</div>
+              <div class="muted">${lit ? "Streak safe for today. Nice work!" : s.streak ? "Study today to keep your streak alive!" : "Study today to start a streak!"}</div>
+              <div class="muted" style="font-size:.85rem">Best: ${plural(s.bestStreak, "day")}</div>
+            </div>
+          </div>
+          ${heatmapHtml(s.days)}
+        </div>
+        <div class="panel goal">
+          ${ring(s.today, s.dailyGoal)}
+          <div>
+            <h2 style="margin-bottom:4px">Daily goal</h2>
+            <div><b>${s.today}</b> / ${s.dailyGoal} cards today</div>
+            <div class="muted" style="font-size:.85rem">${s.totalCards.toLocaleString()} cards in your collection</div>
+            <a href="#/settings" style="font-size:.85rem">Change goal</a>
+          </div>
+        </div>
+      </div>
+      <div class="panel section" style="margin-top:20px">
+        <h2 style="margin-bottom:12px">🌳 Your streak forest</h2>
+        <div id="forest"></div>
+      </div>
+      <div class="section">
+        <div class="row" style="margin-bottom:14px">
+          <h2 style="margin:0">Your decks</h2><span class="spacer"></span>
+          <button class="btn btn-sm" id="importBtn">⬆ Import from Anki</button>
+          <button class="btn btn-sm" id="quizletBtn">⬆ Import from Quizlet</button>
+          <a class="btn btn-sm btn-primary" href="#/create">+ New deck</a>
+        </div>
+        <div class="decks" id="decks"></div>
+      </div>
+    </div>`));
+    Forest.render(view.querySelector("#forest"), s);
+    const grid = view.querySelector("#decks");
+    if (!decks.length) {
+      grid.replaceWith(h(`<div class="panel empty"><div class="emoji">📚</div><h2>No decks yet</h2>
+        <p class="muted">Create your first deck, or import one you made in Anki.</p>
+        <a class="btn btn-primary" href="#/create">Create a deck</a></div>`));
+    }
+    for (const d of decks) {
+      const dueN = d.new + d.learn + d.review;
+      const mpct = d.total ? Math.round(100 * d.mastered / d.total) : 0;
+      const parent = d.name.includes("::") ? d.name.split("::").slice(0, -1).join(" › ") : "";
+      grid.appendChild(h(`<a class="deck-card" href="#/deck/${d.id}">
+        ${parent ? `<div class="parent">${esc(parent)}</div>` : ""}
+        <h3>${esc(d.short)}</h3>
+        <div class="badges">
+          <span class="badge">${plural(d.total, "card")}</span>
+          ${dueN ? `<span class="badge due">${dueN} due</span>` : d.total ? `<span class="badge ok">✓ caught up</span>` : ""}
+        </div>
+        <span class="spacer"></span>
+        <div><div class="progress-label"><span>Learn mastery</span><span>${mpct}%</span></div>
+        <div class="meter"><span class="m-good" style="width:${mpct}%"></span></div></div>
+      </a>`));
+    }
+    view.querySelector("#importBtn").onclick = importDialog;
+    view.querySelector("#quizletBtn").onclick = () => { openQuizletOnCreate = true; go("/create"); };
+  });
+
+  /* ------------------------------------------------ import .apkg */
+  function importDialog() {
+    return modal(`<h2>Import from Anki</h2>
+      <p class="muted">Choose an <b>.apkg</b> file. In Anki desktop: click the gear next to a deck → <i>Export</i> → "Anki Deck Package (.apkg)".
+      Shared decks from <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">AnkiWeb</a> work too. Your review history comes along.</p>
+      <input type="file" class="input" accept=".apkg" id="apkg">
+      <p class="muted" id="impStatus"></p>
+      <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="go">Import</button></div>`,
+      (box, close) => {
+        box.querySelector("#go").onclick = async () => {
+          const f = box.querySelector("#apkg").files[0];
+          if (!f) return toast("Pick a file first", true);
+          const st = box.querySelector("#impStatus");
+          st.textContent = "Importing... big decks can take a minute.";
+          box.querySelector("#go").disabled = true;
+          try {
+            const fd = new FormData(); fd.append("file", f);
+            const r = await api("POST", "/api/import", fd);
+            close();
+            toast(`Imported ${plural(r.new, "new note")}${r.updated ? `, updated ${r.updated}` : ""}${r.duplicate ? `, skipped ${r.duplicate} duplicates` : ""}`);
+            FX.burst(innerWidth / 2, innerHeight / 3, 60);
+            reloadNotetypeCss();
+            go("/");
+          } catch (e) { st.textContent = ""; box.querySelector("#go").disabled = false; fail(e); }
+        };
+      });
+  }
+
+  /* ------------------------------------------------ deck page */
+  async function deckInfo(id) {
+    const { decks } = await api("GET", "/api/decks");
+    const d = decks.find(x => String(x.id) === String(id));
+    if (!d) throw new Error("That deck doesn't exist anymore.");
+    return d;
+  }
+
+  route("/deck/:id", async ({ id }) => {
+    const [d, { notes }] = await Promise.all([deckInfo(id), api("GET", `/api/decks/${id}/notes`)]);
+    const dueN = d.new + d.learn + d.review;
+    view.appendChild(h(`<div>
+      <a href="#/" class="muted">← All decks</a>
+      <div class="deck-head" style="margin-top:8px">
+        <div style="flex:1;min-width:240px"><h1 style="margin-bottom:4px">${esc(d.short)}</h1>
+          <div class="muted">${plural(d.total, "card")} · ${d.mastered} mastered in Learn</div></div>
+        <div class="row">
+          <a class="btn btn-sm" href="#/deck/${id}/add">+ Add cards</a>
+          <button class="btn btn-sm" id="more">⋯ More</button>
+        </div>
+      </div>
+      <div class="modes">
+        <a class="mode feature" href="#/deck/${id}/learn"><span class="ico">🎯</span><b>Learn</b><small>Multiple choice → typing, until you master it</small></a>
+        <a class="mode" href="#/deck/${id}/flashcards"><span class="ico">🃏</span><b>Flashcards</b><small>Flip through and sort what you know</small></a>
+        <a class="mode" href="#/deck/${id}/review"><span class="ico">🧠</span><b>Spaced review</b><small>${dueN ? `${dueN} due · Anki's scheduler` : "All caught up!"}</small></a>
+        <a class="mode" href="#/deck/${id}/match"><span class="ico">⚡</span><b>Match</b><small>Race the clock pairing cards</small></a>
+      </div>
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Cards in this deck (${notes.length})</h2><span class="spacer"></span>
+        <input class="input" id="filter" placeholder="🔍 Search cards" style="max-width:260px;padding:8px 12px"></div>
+      <div class="term-list" id="terms"></div>
+    </div>`));
+
+    const list = view.querySelector("#terms");
+    if (!notes.length) list.appendChild(h(`<div class="panel empty"><div class="emoji">✏️</div><h2>This deck is empty</h2><a class="btn btn-primary" href="#/deck/${id}/add">Add cards</a></div>`));
+    const rows = notes.map(n => {
+      const basic = n.fields.length === 2 && !n.cloze;
+      const el = basic
+        ? h(`<div class="term"><div class="f card-content ${nt(n.mid)}">${toDisplay(n.fields[0])}</div><div class="b card-content ${nt(n.mid)}">${toDisplay(n.fields[1])}</div>
+            <div class="term-actions"><button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`)
+        : h(`<div class="term generic"><div class="card-content ${nt(n.mid)}">${n.fields.map((f, i) => f ? `<div class="tlabel">${esc(n.fieldNames[i])}</div><div>${toDisplay(f)}</div>` : "").join("")}
+            <div class="tlabel" style="margin-top:6px">${esc(n.type)}</div></div>
+            <div class="term-actions"><button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`);
+      el.querySelector('[data-a="del"]').onclick = async () => {
+        if (!(await confirmBox("Delete this card?", "This removes the note and its review history. You can't undo this here."))) return;
+        try { await api("DELETE", `/api/notes/${n.id}`); el.remove(); toast("Card deleted"); } catch (e) { fail(e); }
+      };
+      el.querySelector('[data-a="edit"]').onclick = () => editNote(n, el);
+      el._text = (n.fields.join(" ") + " " + n.tags).replace(/<[^>]+>/g, " ").toLowerCase();
+      list.appendChild(el);
+      return el;
+    });
+    view.querySelector("#filter").oninput = e => {
+      const q = e.target.value.toLowerCase().trim();
+      rows.forEach(r => (r.style.display = !q || r._text.includes(q) ? "" : "none"));
+    };
+    view.querySelector("#more").onclick = () => deckMenu(d);
+  });
+
+  function editNote(n, rowEl) {
+    const card = h(`<div class="edit-card"><div class="ec-head">${esc(n.type)}<span class="spacer"></span>
+      <button class="btn btn-sm btn-ghost" data-a="cancel">Cancel</button><button class="btn btn-sm btn-primary" data-a="save">Save</button></div>
+      <div class="ec-body card-content ${nt(n.mid)} ${n.fields.length > 2 ? "many" : ""}"></div>
+      <div style="padding:0 18px 14px"><div class="field-label">Tags</div><input class="input" data-a="tags" value="${esc(n.tags)}" placeholder="space separated" style="padding:6px 10px"></div></div>`);
+    const body = card.querySelector(".ec-body");
+    const eds = n.fields.map((f, i) => {
+      const wrap = h(`<div><div class="edit-host"></div><div class="field-label">${esc(n.fieldNames[i])}</div></div>`);
+      const ed = editable(wrap.querySelector(".edit-host"));
+      ed.innerHTML = toDisplay(f);
+      body.appendChild(wrap);
+      return ed;
+    });
+    rowEl.replaceWith(card);
+    eds[0].focus();
+    card.querySelector('[data-a="cancel"]').onclick = () => render();
+    card.querySelector('[data-a="save"]').onclick = async () => {
+      try {
+        await api("PUT", `/api/notes/${n.id}`, { fields: eds.map(e => toStore(e.innerHTML)), tags: card.querySelector('[data-a="tags"]').value });
+        toast("Saved ✓");
+        render();
+      } catch (e) { fail(e); }
+    };
+  }
+
+  function deckMenu(d) {
+    modal(`<h2>${esc(d.short)}</h2>
+      <div class="opt-group">
+        <button class="btn" data-a="rename">✏️ Rename deck</button>
+        <a class="btn" href="/api/decks/${d.id}/export">⬇ Export as Anki deck (.apkg)</a>
+        <a class="btn" href="/api/decks/${d.id}/export?scheduling=0">⬇ Export for sharing (no progress)</a>
+        <button class="btn" data-a="quizlet">📋 Export to Quizlet</button>
+        <button class="btn" data-a="reset">↺ Reset Learn progress</button>
+        <button class="btn btn-danger" data-a="delete">🗑️ Delete deck</button>
+      </div>
+      <div class="actions"><button class="btn" data-close>Close</button></div>`, (box, close) => {
+      box.querySelectorAll("a.btn").forEach(a => a.addEventListener("click", () => setTimeout(() => { close(); toast("Exporting... check your downloads"); }, 50)));
+      box.querySelector('[data-a="rename"]').onclick = async () => {
+        close();
+        const name = await modal(`<h2>Rename deck</h2><input class="input" id="nm" value="${esc(d.name)}">
+          <p class="muted" style="font-size:.85rem">Tip: use <b>::</b> to nest decks, like <i>Biology::Cells</i>.</p>
+          <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ok">Save</button></div>`,
+          (b, c) => { const i = b.querySelector("#nm"); b.querySelector("#ok").onclick = () => c(i.value); i.onkeydown = e => e.key === "Enter" && c(i.value); });
+        if (name && name.trim()) { try { await api("PATCH", `/api/decks/${d.id}`, { name: name.trim() }); render(); } catch (e) { fail(e); } }
+      };
+      box.querySelector('[data-a="quizlet"]').onclick = () => { close(); quizletExport(d).catch(fail); };
+      box.querySelector('[data-a="reset"]').onclick = async () => {
+        close();
+        if (await confirmBox("Reset Learn progress?", "Your Learn mode mastery for this deck goes back to zero. Spaced-review scheduling is not affected.", "Reset")) {
+          await api("PUT", `/api/decks/${d.id}/learn`, { state: {} }); render(); toast("Learn progress reset");
+        }
+      };
+      box.querySelector('[data-a="delete"]').onclick = async () => {
+        close();
+        if (await confirmBox(`Delete "${d.short}"?`, `This deletes the deck and all ${d.total} cards in it, including subdecks.`)) {
+          try { await api("DELETE", `/api/decks/${d.id}`); toast("Deck deleted"); go("/"); } catch (e) { fail(e); }
+        }
+      };
+    });
+  }
+
+  /* ------------------------------------------------ create / add cards */
+  function cardEditor(container, n) {
+    const rows = [];
+    const add = (front = "", back = "", focus = false) => {
+      const el = h(`<div class="edit-card"><div class="ec-head"><span class="num"></span><span class="spacer"></span>
+        <button class="btn btn-ghost btn-sm" title="Delete" tabindex="-1">🗑️</button></div>
+        <div class="ec-body"><div><div class="fh"></div><div class="field-label">Term / front</div></div>
+        <div><div class="bh"></div><div class="field-label">Definition / back</div></div></div></div>`);
+      const f = editable(el.querySelector(".fh")); f.dataset.placeholder = "Enter term"; f.innerHTML = front;
+      const b = editable(el.querySelector(".bh")); b.dataset.placeholder = "Enter definition  (paste or drop an image)"; b.innerHTML = back;
+      const row = { el, f, b };
+      el.querySelector("button").onclick = () => { rows.splice(rows.indexOf(row), 1); el.remove(); renum(); };
+      // Tab out of the last definition creates a new card, like Quizlet.
+      b.addEventListener("keydown", e => { if (e.key === "Tab" && !e.shiftKey && rows[rows.length - 1] === row) { e.preventDefault(); add("", "", true); } });
+      container.appendChild(el);
+      rows.push(row);
+      renum();
+      if (focus) f.focus();
+      return row;
+    };
+    const renum = () => rows.forEach((r, i) => (r.el.querySelector(".num").textContent = i + 1));
+    for (let i = 0; i < n; i++) add();
+    return {
+      add,
+      rows,
+      values: () => rows.map(r => ({ front: toStore(r.f.innerHTML), back: toStore(r.b.innerHTML) })).filter(c => c.front.trim() || c.back.trim()),
+      fill(cards) {
+        // replace trailing empty rows first
+        for (const r of rows.filter(r => !r.f.textContent.trim() && !r.b.textContent.trim() && !r.f.querySelector("img") && !r.b.querySelector("img"))) { r.el.remove(); rows.splice(rows.indexOf(r), 1); }
+        cards.forEach(c => add(esc(c.front), esc(c.back)));
+        renum();
+      },
+    };
+  }
+
+  const QUIZLET_STEPS = `<ol class="muted" style="margin:0 0 12px;padding-left:20px;font-size:.92rem">
+      <li>Open the set on <b>quizlet.com</b> (in a browser, not the phone app).</li>
+      <li>Click <b>⋯</b> (more) → <b>Export</b>. If someone else's set has no Export option, use <b>Make a copy</b> first, then export your copy.</li>
+      <li>Leave "Between term and definition" on <b>Tab</b> and "Between rows" on <b>New line</b>, click <b>Copy text</b>, and paste it below.</li>
+    </ol><p class="muted" style="font-size:.85rem;margin-top:-4px">Quizlet's export is text only, so images and audio don't come across.</p>`;
+
+  /** Bulk import from pasted text or a .txt/.csv/.tsv file (Quizlet export, Word, Excel, Sheets...). */
+  function pasteImport(onDone, { quizlet = false } = {}) {
+    modal(`<h2>${quizlet ? "Import from Quizlet" : "Import your data"}</h2>
+      ${quizlet ? QUIZLET_STEPS : `<p class="muted">Paste from Word, Excel, Google Sheets, a Quizlet export, etc. One card per line.</p>`}
+      <textarea class="input" id="raw" rows="8" placeholder="Word 1&#9;Definition 1&#10;Word 2&#9;Definition 2"></textarea>
+      <div class="row" style="margin-top:8px"><label class="btn btn-sm" style="cursor:pointer">📄 Or choose a file (.txt, .csv, .tsv)
+        <input type="file" id="file" accept=".txt,.csv,.tsv,text/plain,text/csv" hidden></label></div>
+      <div class="row" style="margin-top:14px;align-items:flex-start;gap:30px">
+        <div><b>Between term and definition</b><div class="seg" id="sep1" style="margin-top:6px">
+          <button data-v="auto" class="on">Auto</button><button data-v="tab">Tab</button><button data-v=",">Comma</button><button data-v=" - ">Dash</button><button data-v="custom">Custom</button></div>
+          <input class="input" id="c1" placeholder="Custom separator" style="margin-top:6px;padding:6px 10px;max-width:200px" hidden></div>
+        <div><b>Between cards</b><div class="seg" id="sep2" style="margin-top:6px">
+          <button data-v="nl" class="on">New line</button><button data-v=";">Semicolon</button><button data-v="custom">Custom</button></div>
+          <input class="input" id="c2" placeholder="Custom separator" style="margin-top:6px;padding:6px 10px;max-width:200px" hidden></div>
+      </div>
+      <p class="muted" id="prev" style="margin-top:12px"></p>
+      <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ok">Import</button></div>`,
+      (box, close) => {
+        const raw = box.querySelector("#raw");
+        let m1 = "auto", m2 = "nl";
+        const unquote = v => v.trim().replace(/^"((?:[^"]|"")*)"$/, (x, y) => y.replace(/""/g, '"'));
+        const csvSplit = line => {
+          // minimal CSV: the first comma outside quotes splits term / definition
+          const m = line.match(/^\s*"((?:[^"]|"")*)"\s*,(.*)$/);
+          if (m) return [m[1].replace(/""/g, '"'), unquote(m[2])];
+          const i = line.indexOf(",");
+          return i < 0 ? [line, ""] : [line.slice(0, i), unquote(line.slice(i + 1))];
+        };
+        const parse = () => {
+          const text = raw.value.replace(/\r\n?/g, "\n");
+          const rowSep = m2 === "nl" ? "\n" : m2 === "custom" ? box.querySelector("#c2").value || "\n" : m2;
+          const rows = text.split(rowSep).filter(r => r.trim());
+          let sep = m1 === "tab" ? "\t" : m1 === "custom" ? box.querySelector("#c1").value : m1;
+          if (m1 === "auto") sep = rows.some(r => r.includes("\t")) ? "\t" : rows.every(r => r.includes(" - ")) ? " - " : rows.every(r => r.includes(",")) ? "," : "\t";
+          return rows.map(r => {
+            let f = r, b = "";
+            if (sep === ",") [f, b] = csvSplit(r);
+            else if (sep && r.includes(sep)) { const i = r.indexOf(sep); f = r.slice(0, i); b = r.slice(i + sep.length); }
+            return { front: f.trim(), back: b.trim() };
+          }).filter(c => c.front || c.back);
+        };
+        const upd = () => {
+          const c = parse();
+          box.querySelector("#prev").innerHTML = c.length ? `Found <b>${plural(c.length, "card")}</b>. First: <i>${esc(c[0].front)}</i> → <i>${esc(c[0].back)}</i>` : "";
+        };
+        for (const [id, inp, set] of [["#sep1", "#c1", v => (m1 = v)], ["#sep2", "#c2", v => (m2 = v)]]) {
+          box.querySelectorAll(id + " button").forEach(b => (b.onclick = () => {
+            box.querySelectorAll(id + " button").forEach(x => x.classList.remove("on"));
+            b.classList.add("on"); set(b.dataset.v);
+            box.querySelector(inp).hidden = b.dataset.v !== "custom";
+            upd();
+          }));
+          box.querySelector(inp).oninput = upd;
+        }
+        box.querySelector("#file").onchange = async e => {
+          const f = e.target.files[0]; if (!f) return;
+          raw.value = await f.text();
+          upd();
+        };
+        raw.oninput = upd;
+        raw.addEventListener("keydown", e => {
+          if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "\t"); }
+        });
+        box.querySelector("#ok").onclick = () => { const c = parse(); if (!c.length) return toast("Nothing to import yet", true); close(); onDone(c); };
+      });
+  }
+
+  /** Export a deck as text Quizlet's Import box understands (Tab between term/definition, new line between cards). */
+  async function quizletExport(d) {
+    const { items } = await api("GET", `/api/decks/${d.id}/items`);
+    const clean = s => String(s || "").replace(/[\t\r\n]+/g, " ").trim();
+    const seen = new Set();
+    const lines = [];
+    let withImages = 0;
+    for (const it of items) {
+      const f = clean(it.frontText), b = clean(it.backText);
+      if (!f && !b) continue;
+      // reversed cards would repeat a pair the other way round
+      if (seen.has(f + "\t" + b) || seen.has(b + "\t" + f)) continue;
+      seen.add(f + "\t" + b);
+      if (/<img/i.test(it.front + it.back)) withImages++;
+      lines.push(`${f}\t${b}`);
+    }
+    const text = lines.join("\n");
+    modal(`<h2>Export to Quizlet</h2>
+      <ol class="muted" style="margin:0 0 12px;padding-left:20px;font-size:.92rem">
+        <li>Click <b>Copy</b> below.</li>
+        <li>On <b>quizlet.com</b>: <b>Create</b> → <b>Flashcard set</b> → <b>+ Import</b>.</li>
+        <li>Paste it in, keep <b>Tab</b> and <b>New line</b> selected, and click <b>Import</b>.</li>
+      </ol>
+      ${withImages ? `<p style="font-size:.88rem;color:var(--hard)">${plural(withImages, "card")} in this deck ${withImages === 1 ? "has" : "have"} images. Quizlet's import is text only, so only the text will come across.</p>` : ""}
+      <textarea class="input" id="out" rows="10" readonly></textarea>
+      <p class="muted" style="font-size:.85rem">${plural(lines.length, "card")}</p>
+      <div class="actions"><button class="btn" id="dl">⬇ Download .txt</button><span class="spacer"></span>
+        <button class="btn" data-close>Close</button><button class="btn btn-primary" id="copy">📋 Copy</button></div>`,
+      box => {
+        const out = box.querySelector("#out");
+        out.value = text;
+        box.querySelector("#copy").onclick = async () => {
+          try { await navigator.clipboard.writeText(text); } catch (e) { out.select(); document.execCommand("copy"); }
+          toast("Copied! Now paste it into Quizlet's Import box");
+        };
+        box.querySelector("#dl").onclick = () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+          a.download = `${d.short.replace(/[^\w -]+/g, "").trim() || "deck"} (Quizlet).txt`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+      });
+  }
+
+  let openQuizletOnCreate = false;
+
+  async function createView(deckId) {
+    const adding = !!deckId;
+    const d = adding ? await deckInfo(deckId) : null;
+    view.appendChild(h(`<div>
+      ${adding ? `<a href="#/deck/${deckId}" class="muted">← Back to ${esc(d.short)}</a>` : ""}
+      <div class="row" style="margin:8px 0 18px"><h1 style="margin:0">${adding ? "Add cards" : "Create a new deck"}</h1><span class="spacer"></span>
+        <button class="btn btn-primary" id="save">${adding ? "Save cards" : "Create"}</button></div>
+      ${adding ? "" : `<div class="panel" style="margin-bottom:18px"><input class="input title-input" id="title" placeholder='Enter a title, like "Biology - Chapter 22"' autofocus></div>`}
+      <div class="row" style="margin-bottom:16px">
+        <button class="btn btn-sm" id="quizlet">⬆ Import from Quizlet</button>
+        <button class="btn btn-sm" id="paste">+ Paste from Word, Excel, Sheets...</button>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="rev"> Also make reversed cards (definition → term)</label>
+      </div>
+      <div id="rows"></div>
+      <div class="add-row" id="addRow"><span>+ ADD CARD</span></div>
+      <div class="row" style="margin-top:20px;justify-content:flex-end"><button class="btn btn-primary btn-lg" id="save2">${adding ? "Save cards" : "Create"}</button></div>
+    </div>`));
+    const ed = cardEditor(view.querySelector("#rows"), adding ? 3 : 5);
+    view.querySelector("#addRow").onclick = () => ed.add("", "", true);
+    const fillFrom = cards => { ed.fill(cards); toast(`Added ${plural(cards.length, "card")} - check them, then click ${adding ? "Save" : "Create"}`); };
+    view.querySelector("#paste").onclick = () => pasteImport(fillFrom);
+    view.querySelector("#quizlet").onclick = () => pasteImport(fillFrom, { quizlet: true });
+    if (openQuizletOnCreate) { openQuizletOnCreate = false; pasteImport(fillFrom, { quizlet: true }); }
+    if (adding) ed.rows[0].f.focus();
+    const save = async () => {
+      const cards = ed.values();
+      const reversed = view.querySelector("#rev").checked;
+      if (!adding) {
+        const name = view.querySelector("#title").value.trim();
+        if (!name) { toast("Give your deck a title first", true); view.querySelector("#title").focus(); return; }
+        if (!cards.length) { toast("Add at least one card", true); return; }
+        try {
+          const r = await api("POST", "/api/decks", { name, cards, reversed });
+          FX.burst(innerWidth / 2, innerHeight / 3, 80);
+          toast(`Created "${name}" with ${plural(cards.length, "card")} 🎉`);
+          go(`/deck/${r.id}`);
+        } catch (e) { fail(e); }
+      } else {
+        if (!cards.length) { toast("Nothing to save yet", true); return; }
+        try {
+          await api("POST", `/api/decks/${deckId}/notes`, { cards, reversed });
+          toast(`Added ${plural(cards.length, "card")} ✓`);
+          go(`/deck/${deckId}`);
+        } catch (e) { fail(e); }
+      }
+    };
+    view.querySelector("#save").onclick = save;
+    view.querySelector("#save2").onclick = save;
+    onKey(e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } });
+  }
+
+  route("/create", () => createView(null));
+  route("/deck/:id/add", ({ id }) => createView(id));
+
+  /* ------------------------------------------------ settings */
+  route("/settings", async () => {
+    const s = await api("GET", "/api/settings");
+    const theme = pref("al-theme", "system");
+    view.appendChild(h(`<div>
+      <h1>Settings</h1>
+      <div class="settings-grid">
+        <div class="panel"><h2>Look & feel</h2>
+          <div class="opt-group">
+            <div class="row"><b style="min-width:140px">Theme</b><div class="seg" id="theme">
+              <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+            <label class="check"><input type="checkbox" id="snd" ${pref("al-sound", "1") === "1" ? "checked" : ""}> Sound effects</label>
+            <label class="check"><input type="checkbox" id="anim" ${pref("al-anim", "1") === "1" ? "checked" : ""}> Celebration animations (confetti, streak banners)</label>
+            <div class="row"><b style="min-width:140px">Daily goal</b><input type="number" min="1" class="input" id="goal" value="${s.dailyGoal}" style="max-width:110px"> cards per day</div>
+          </div>
+        </div>
+        <div class="panel"><h2>☁️ AnkiWeb sync</h2>
+          <p class="muted">Sync with the same free account the Anki apps use (AnkiWeb, AnkiDroid, AnkiMobile).</p>
+          <div id="syncBox"></div>
+        </div>
+        <div class="panel"><h2>Import & files</h2>
+          <div class="opt-group">
+            <div class="row"><button class="btn" id="imp">⬆ Import an Anki deck (.apkg)</button></div>
+            <div><b>Collection file</b>
+              <p class="muted" style="margin:4px 0 8px;font-size:.9rem">Where your decks are stored. To use the collection from Anki desktop directly, point this at
+              <code>%APPDATA%\\Anki2\\User 1\\collection.anki2</code> <b>and close Anki first</b> - both apps can't have it open at once. Syncing through AnkiWeb is the safer option.</p>
+              <div class="row"><input class="input" id="colPath" value="${esc(s.collection)}" style="flex:1"><button class="btn" id="colSave">Open</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel"><h2>⌨️ Keyboard shortcuts</h2>
+          <div class="muted" style="display:grid;grid-template-columns:auto 1fr;gap:6px 16px">
+            <span class="kbd">Space</span><span>Flip card / show answer</span>
+            <span class="kbd">1 2 3 4</span><span>Pick an answer (Learn) · Forgot / Hard / Got it / Easy (Spaced review)</span>
+            <span class="kbd">← →</span><span>Previous / next flashcard</span>
+            <span class="kbd">Enter</span><span>Submit typed answer / continue</span>
+            <span class="kbd">Ctrl+Z</span><span>Undo last spaced-review answer</span>
+            <span class="kbd">Ctrl+Enter</span><span>Save when adding cards</span>
+          </div>
+        </div>
+      </div>
+    </div>`));
+    const seg = view.querySelector("#theme");
+    const paintSeg = v => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+    paintSeg(theme);
+    seg.onclick = e => {
+      const v = e.target.dataset.v; if (!v) return;
+      setPref("al-theme", v === "system" ? "" : v);
+      if (v === "system") { try { localStorage.removeItem("al-theme"); } catch (er) {} delete document.documentElement.dataset.theme; }
+      else document.documentElement.dataset.theme = v;
+      paintSeg(v);
+    };
+    view.querySelector("#snd").onchange = e => { setPref("al-sound", e.target.checked ? "1" : "0"); if (e.target.checked) FX.tone([660, 880], .08); };
+    view.querySelector("#anim").onchange = e => { setPref("al-anim", e.target.checked ? "1" : "0"); if (e.target.checked) FX.burst(innerWidth / 2, innerHeight / 2, 40); };
+    view.querySelector("#goal").onchange = async e => { await api("PUT", "/api/settings", { dailyGoal: +e.target.value || 30 }); toast("Daily goal saved"); refreshStats(); };
+    view.querySelector("#imp").onclick = importDialog;
+    view.querySelector("#colSave").onclick = async () => {
+      try { await api("PUT", "/api/settings", { collection: view.querySelector("#colPath").value }); toast("Collection opened"); refreshStats(); reloadNotetypeCss(); }
+      catch (e) { fail(e); }
+    };
+    paintSync(view.querySelector("#syncBox"), s.syncUser);
+  });
+
+  function paintSync(box, user) {
+    box.innerHTML = user
+      ? `<div class="row"><span>Logged in as <b>${esc(user)}</b></span><span class="spacer"></span>
+          <button class="btn btn-primary" id="syncNow">🔄 Sync now</button><button class="btn" id="logout">Log out</button></div>`
+      : `<div class="opt-group" style="max-width:420px">
+          <input class="input" id="su" placeholder="AnkiWeb email" autocomplete="username">
+          <input class="input" id="sp" type="password" placeholder="Password" autocomplete="current-password">
+          <div class="row"><button class="btn btn-primary" id="login">Log in & sync</button>
+          <a href="https://ankiweb.net/account/signup" target="_blank" rel="noopener">Create a free account</a></div></div>`;
+    if (user) {
+      box.querySelector("#syncNow").onclick = () => sync();
+      box.querySelector("#logout").onclick = async () => { await api("POST", "/api/sync/logout"); syncButton(false); paintSync(box, null); };
+    } else {
+      const doLogin = async () => {
+        const u = box.querySelector("#su").value.trim(), p = box.querySelector("#sp").value;
+        if (!u || !p) return toast("Enter your AnkiWeb email and password", true);
+        if (await sync({ username: u, password: p })) paintSync(box, u);
+      };
+      box.querySelector("#login").onclick = doLogin;
+      box.querySelector("#sp").onkeydown = e => e.key === "Enter" && doLogin();
+    }
+  }
+
+  /* ------------------------------------------------ sync */
+  let syncing = false;
+  async function sync(body = {}, quiet = false) {
+    if (syncing) return false;
+    syncing = true;
+    const btn = document.getElementById("syncBtn");
+    btn && btn.classList.add("spin");
+    if (!quiet) toast("Syncing with AnkiWeb...");
+    try {
+      let r = await api("POST", "/api/sync", body);
+      if (r.status === "full_sync_choice") {
+        const choice = await modal(`<h2>Choose which copy to keep</h2>
+          <p class="muted">${esc(r.message || "")} The decks on this computer and on AnkiWeb can't be merged automatically (this happens the first time you sync, or after big changes like deleting a note type).</p>
+          <div class="opt-group">
+            <button class="btn" data-close="download">☁️ Use AnkiWeb's copy <span class="muted">(replaces decks here)</span></button>
+            <button class="btn" data-close="upload">💻 Use this computer's copy <span class="muted">(replaces AnkiWeb)</span></button>
+          </div><div class="actions"><button class="btn" data-close>Cancel</button></div>`);
+        if (!choice) return false;
+        toast(choice === "download" ? "Downloading from AnkiWeb..." : "Uploading to AnkiWeb...");
+        r = await api("POST", "/api/sync", { mode: choice });
+      }
+      if (r.status === "ok") {
+        if (!quiet) toast(r.message || "Synced ✓");
+        syncButton(true);
+        refreshStats();
+        reloadNotetypeCss();
+        if (!quiet || location.hash === "" || location.hash === "#/") render();
+        return true;
+      }
+      if (r.status === "login_required") { if (!quiet) go("/settings"); return false; }
+      if (!quiet) toast(r.message || "Sync failed", true);
+      return false;
+    } catch (e) { if (!quiet) fail(e); return false; }
+    finally { syncing = false; btn && btn.classList.remove("spin"); }
+  }
+
+  function syncButton(show) {
+    let b = document.getElementById("syncBtn");
+    if (show && !b) {
+      b = h(`<button class="icon-btn btn-ghost" id="syncBtn" title="Sync with AnkiWeb" style="border:none;cursor:pointer">🔄</button>`);
+      b.onclick = () => sync();
+      document.querySelector(".topbar-right").prepend(b);
+    } else if (!show && b) b.remove();
+  }
+
+  /* ------------------------------------------------ boot */
+  async function boot() {
+    render();
+    refreshStats();
+    try {
+      const s = await api("GET", "/api/settings");
+      if (s.syncUser) { syncButton(true); sync({}, true); }
+    } catch (e) {}
+  }
+
+  return {
+    api, esc, h, shuffle, plural, toast, fail, modal, confirmBox, route, onKey, go, render, boot, deckInfo,
+    bumpToday, refreshStats, pref, setPref, toDisplay, nt, reloadNotetypeCss,
+    get stats() { return stats; },
+  };
+})();

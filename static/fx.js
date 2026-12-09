@@ -1,0 +1,192 @@
+/* Streak + celebration effects: confetti, combo counter, banners, sounds. */
+const FX = (() => {
+  const canvas = document.getElementById("fx");
+  const ctx = canvas.getContext("2d");
+  const comboEl = document.getElementById("combo");
+  const bannerEl = document.getElementById("banner");
+  let parts = [];
+  let running = false;
+  let combo = 0;
+  let best = 0;
+  let audio = null;
+
+  const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch (e) { return d; } };
+  const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const soundOn = () => pref("al-sound", true);
+  const animOn = () => pref("al-anim", true) && !reduced();
+
+  function resize() {
+    canvas.width = innerWidth * devicePixelRatio;
+    canvas.height = innerHeight * devicePixelRatio;
+  }
+  addEventListener("resize", resize);
+  resize();
+
+  const COLORS = ["#4255ff", "#18ae79", "#ffcd1f", "#ff725b", "#c026d3", "#06b6d4", "#ff9f1c"];
+
+  function burst(x, y, n = 40, spread = 1) {
+    if (!animOn()) return;
+    const d = devicePixelRatio;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = (3 + Math.random() * 7) * spread;
+      parts.push({
+        x: x * d, y: y * d, vx: Math.cos(a) * s * d, vy: (Math.sin(a) * s - 5) * d,
+        r: (4 + Math.random() * 5) * d, c: COLORS[(Math.random() * COLORS.length) | 0],
+        rot: Math.random() * 6, vr: (Math.random() - .5) * .4, life: 1, shape: Math.random() < .3 ? "c" : "r",
+      });
+    }
+    if (!running) { running = true; requestAnimationFrame(tick); }
+  }
+
+  function rain(n = 160) {
+    if (!animOn()) return;
+    const d = devicePixelRatio;
+    for (let i = 0; i < n; i++) {
+      parts.push({
+        x: Math.random() * canvas.width, y: -Math.random() * canvas.height * .5, vx: (Math.random() - .5) * 3 * d,
+        vy: (2 + Math.random() * 4) * d, r: (4 + Math.random() * 6) * d, c: COLORS[(Math.random() * COLORS.length) | 0],
+        rot: Math.random() * 6, vr: (Math.random() - .5) * .3, life: 1.6, shape: "r",
+      });
+    }
+    if (!running) { running = true; requestAnimationFrame(tick); }
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const g = .25 * devicePixelRatio;
+    parts = parts.filter(p => p.life > 0 && p.y < canvas.height + 50);
+    for (const p of parts) {
+      p.vy += g; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= .009;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
+      if (p.shape === "c") { ctx.beginPath(); ctx.arc(0, 0, p.r / 2, 0, 7); ctx.fill(); }
+      else ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
+      ctx.restore();
+    }
+    if (parts.length) requestAnimationFrame(tick);
+    else { running = false; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+  }
+
+  /* --- sound (synthesised, no files needed) */
+  function tone(freqs, dur = .12, type = "sine", vol = .12) {
+    if (!soundOn()) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      let t = audio.currentTime;
+      for (const f of freqs) {
+        const o = audio.createOscillator(), gn = audio.createGain();
+        o.type = type; o.frequency.value = f;
+        gn.gain.setValueAtTime(vol, t);
+        gn.gain.exponentialRampToValueAtTime(.001, t + dur * 1.8);
+        o.connect(gn).connect(audio.destination);
+        o.start(t); o.stop(t + dur * 2);
+        t += dur * .7;
+      }
+    } catch (e) {}
+  }
+
+  function floatText(text, x, y, color) {
+    if (!animOn()) return;
+    const el = document.createElement("div");
+    el.className = "float-text";
+    el.textContent = text;
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    if (color) el.style.color = color;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1000);
+  }
+
+  function banner(big, small = "") {
+    bannerEl.innerHTML = `${big}${small ? `<small>${small}</small>` : ""}`;
+    bannerEl.classList.remove("show");
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add("show");
+  }
+
+  function flash() {
+    if (!animOn()) return;
+    document.body.classList.remove("flash");
+    void document.body.offsetWidth;
+    document.body.classList.add("flash");
+    setTimeout(() => document.body.classList.remove("flash"), 700);
+  }
+
+  const PRAISE = ["Nice!", "Correct!", "Great!", "Yes!", "Nailed it!", "Awesome!", "Perfect!", "Brilliant!"];
+  const MILESTONES = {
+    3: ["3 in a row!", "Warming up 🔥"],
+    5: ["5 STREAK! 🔥", "You're on fire"],
+    10: ["10 STREAK! 🔥🔥", "Unstoppable"],
+    15: ["15 STREAK! 🔥🔥🔥", "Brain = huge"],
+    20: ["20 STREAK! 🚀", "Legendary"],
+    30: ["30 STREAK! 👑", "Absolute royalty"],
+    50: ["50 STREAK! 💥", "Are you even human?"],
+    75: ["75 STREAK! 🤯", "Mind-blowing"],
+    100: ["100 STREAK! 💯", "Hall of fame"],
+  };
+
+  function centerOf(el) {
+    if (!el) return { x: innerWidth / 2, y: innerHeight / 2 };
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  function renderCombo(bump) {
+    comboEl.className = "combo";
+    if (combo < 2) return;
+    const tier = combo >= 20 ? 4 : combo >= 10 ? 3 : combo >= 5 ? 2 : 1;
+    comboEl.innerHTML = `${combo >= 20 ? "🔥🔥🔥" : combo >= 10 ? "🔥🔥" : "🔥"} ${combo} streak`;
+    comboEl.classList.add("show", "t" + tier);
+    if (bump) { void comboEl.offsetWidth; comboEl.classList.add("bump"); }
+  }
+
+  /** Call when the learner gets something right. `el` = element to burst from. */
+  function correct(el) {
+    combo++;
+    best = Math.max(best, combo);
+    const { x, y } = centerOf(el);
+    const step = Math.min(combo, 12);
+    tone([523.25 * Math.pow(2, step / 12), 659.25 * Math.pow(2, step / 12), 783.99 * Math.pow(2, step / 12)], .08, "triangle", .1);
+    burst(x, y, 18 + Math.min(combo, 20) * 3, 1 + Math.min(combo, 20) / 30);
+    floatText(combo >= 3 ? `${PRAISE[(Math.random() * PRAISE.length) | 0]} ×${combo}` : PRAISE[(Math.random() * PRAISE.length) | 0], x, y - 20);
+    renderCombo(true);
+    const m = MILESTONES[combo] || (combo > 100 && combo % 25 === 0 ? [`${combo} STREAK! 🔥`, "Keep going!"] : null);
+    if (m) {
+      banner(m[0], m[1]);
+      flash();
+      if (combo >= 5) rain(combo >= 20 ? 260 : 140);
+      setTimeout(() => tone([523.25, 659.25, 783.99, 1046.5], .1, "square", .06), 120);
+    }
+  }
+
+  /** Call when the learner misses. */
+  function wrong(el) {
+    const lost = combo;
+    combo = 0;
+    tone([220, 174.6], .14, "sine", .1);
+    if (el && animOn()) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+    if (lost >= 2) {
+      comboEl.innerHTML = `💔 ${lost} streak`;
+      comboEl.classList.add("broken");
+      if (lost >= 5) App.toast(`Your ${lost}-answer streak ended. You'll get it back! 💪`);
+      setTimeout(() => (comboEl.className = "combo"), 800);
+    } else comboEl.className = "combo";
+  }
+
+  function celebrate(big, small) {
+    banner(big, small);
+    flash();
+    rain(240);
+    tone([523.25, 659.25, 783.99, 1046.5, 1318.5], .11, "triangle", .1);
+  }
+
+  function reset() { combo = 0; best = 0; comboEl.className = "combo"; }
+
+  return {
+    burst, rain, correct, wrong, celebrate, reset, banner, tone, centerOf,
+    get combo() { return combo; },
+    get best() { return best; },
+  };
+})();

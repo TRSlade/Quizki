@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnkiLearn</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/api/notetype.css" id="ntcss">
+  <script>
+    try { const t = localStorage.getItem("al-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="#/"><span class="logo-mark">🧠</span> AnkiLearn</a>
+    <nav class="nav">
+      <a href="#/" data-nav="home">Home</a>
+      <a href="#/create" data-nav="create" class="btn btn-primary btn-sm">+ Create</a>
+    </nav>
+    <div class="topbar-right">
+      <a href="#/" class="streak-pill" id="dayStreak" title="Daily streak">🔥 <b>0</b></a>
+      <a href="#/settings" class="icon-btn" title="Settings" aria-label="Settings">⚙️</a>
+    </div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <canvas id="fx"></canvas>
+  <div id="combo" class="combo" aria-live="polite"></div>
+  <div id="banner" class="banner"></div>
+  <div id="toasts" class="toasts"></div>
+  <div id="modal" class="modal-wrap" hidden></div>
+
+  <script src="/static/fx.js"></script>
+  <script src="/static/forest.js"></script>
+  <script src="/static/media.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/study.js"></script>
+</body>
+</html>
