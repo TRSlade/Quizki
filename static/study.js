@@ -496,12 +496,14 @@
     const { items } = await api("GET", `api/decks/${id}/items`);
     if (!items.length) return notEnough(d, 1, "Flashcards");
 
-    let deck = items.slice(), idx = 0, flipped = false;
+    let shuffled = App.pref("al-fc-shuffle", "0") === "1";
+    const ordered = list => shuffled ? shuffle(list) : list.slice();
+    let base = items.slice(), deck = ordered(base), idx = 0, flipped = false;
     let track = App.pref("al-fc-track", "1") === "1";
     let backFirst = false;
     let know = [], learning = [];
 
-    const top = studyTop(d, "Flashcards", `<button class="btn btn-sm" id="shuf" title="Shuffle">🔀 Shuffle</button>
+    const top = studyTop(d, "Flashcards", `<button class="btn btn-sm" id="shuf" title="Show the cards in random order"></button>
       <button class="btn btn-sm" id="side" title="Show definition first">⇅ Flip sides</button>
       <label class="check btn btn-sm" title="Sort cards into Know / Still learning"><input type="checkbox" id="trk" ${track ? "checked" : ""}> Track progress</label>`);
     const prog = h(`<div style="margin-bottom:16px"><div class="progress-label"><span id="pl"></span><span id="pk"></span></div>
@@ -556,7 +558,7 @@
         stage.appendChild(h(`<div class="panel done-screen"><div class="emoji">👏</div><h2>You went through all ${deck.length} cards!</h2>
           <div class="row" style="justify-content:center"><button class="btn btn-primary" id="restart">Start over</button>
           <a class="btn" href="#/deck/${id}/learn">Try Learn mode</a></div></div>`));
-        stage.querySelector("#restart").onclick = () => { idx = 0; paint(); };
+        stage.querySelector("#restart").onclick = () => { deck = ordered(base); idx = 0; paint(); };
         return;
       }
       const pct = Math.round(100 * know.length / deck.length);
@@ -568,11 +570,26 @@
           <button class="btn" id="restart">Restart all cards</button><a class="btn" href="#/deck/${id}/learn">Learn mode</a></div></div>`));
       if (pct === 100) FX.celebrate("All known! 🌟");
       const t = stage.querySelector("#tough");
-      if (t) t.onclick = () => { deck = learning; know = []; learning = []; idx = 0; paint(); };
-      stage.querySelector("#restart").onclick = () => { deck = items.slice(); know = []; learning = []; idx = 0; paint(); };
+      if (t) t.onclick = () => { base = learning; deck = ordered(base); know = []; learning = []; idx = 0; paint(); };
+      stage.querySelector("#restart").onclick = () => { base = items.slice(); deck = ordered(base); know = []; learning = []; idx = 0; paint(); };
     }
 
-    top.querySelector("#shuf").onclick = () => { deck = shuffle(deck); idx = 0; know = []; learning = []; paint(); toast("Shuffled 🔀"); };
+    // Shuffle is an on/off setting (remembered). Toggling reorders only the cards after the current one,
+    // so your place and Know / Still learning progress are kept.
+    const shufBtn = top.querySelector("#shuf");
+    const paintShuf = () => {
+      shufBtn.innerHTML = `🔀 Shuffle: <b>${shuffled ? "On" : "Off"}</b>`;
+      shufBtn.classList.toggle("on", shuffled); shufBtn.setAttribute("aria-pressed", shuffled);
+    };
+    shufBtn.onclick = () => {
+      shuffled = !shuffled; App.setPref("al-fc-shuffle", shuffled ? "1" : "0"); paintShuf();
+      if (idx < deck.length) {
+        const keep = deck.slice(0, idx + 1), seen = new Set(keep);
+        deck = keep.concat(shuffled ? shuffle(deck.slice(idx + 1)) : base.filter(it => !seen.has(it)));
+      }
+      toast(shuffled ? "Shuffle on 🔀 cards will come in random order" : "Shuffle off: back to deck order");
+    };
+    paintShuf();
     top.querySelector("#side").onclick = () => { backFirst = !backFirst; paint(); };
     top.querySelector("#trk").onchange = e => { track = e.target.checked; App.setPref("al-fc-track", track ? "1" : "0"); know = []; learning = []; idx = 0; paint(); };
 

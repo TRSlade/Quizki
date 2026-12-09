@@ -253,27 +253,71 @@ const App = (() => {
         <p class="muted">Create your first deck, or import one you made in Anki.</p>
         <a class="btn btn-primary" href="#/create">Create a deck</a></div>`));
     }
-    for (const d of decks) {
-      const dueN = d.new + d.learn + d.review;
-      const mpct = d.total ? Math.round(100 * d.mastered / d.total) : 0;
-      const parent = d.name.includes("::") ? d.name.split("::").slice(0, -1).join(" › ") : "";
-      grid.appendChild(h(`<a class="deck-card" href="#/deck/${d.id}">
-        ${parent ? `<div class="parent">${esc(parent)}</div>` : ""}
-        <h3>${esc(d.short)}</h3>
-        <div class="badges">
-          <span class="badge">${plural(d.total, "card")}</span>
-          ${dueN ? `<span class="badge due">${dueN} due</span>` : d.total ? `<span class="badge ok">✓ caught up</span>` : ""}
-        </div>
-        <span class="spacer"></span>
-        <div><div class="progress-label"><span>Learn mastery</span><span>${mpct}%</span></div>
-        <div class="meter"><span class="m-good" style="width:${mpct}%"></span></div></div>
-      </a>`));
-    }
+    renderDeckTiles(grid, deckTree(decks));
     const hb = view.querySelector("#homeBackup");
     if (hb) hb.addEventListener("click", () => { toast("Preparing your backup... check your downloads"); setTimeout(() => hb.closest(".panel").remove(), 400); });
     view.querySelector("#importBtn").onclick = importDialog;
     view.querySelector("#quizletBtn").onclick = () => { openQuizletOnCreate = true; go("/create"); };
   });
+
+  /* ------------------------------------------------ deck tiles (folders for subdecks) */
+  // Anki subdecks ("Parent::Child") become folder tiles: tap to drop down the categories inside.
+  function deckTree(decks) {
+    const byName = new Map(), roots = [];
+    for (const d of decks) {
+      const node = { ...d, children: [] };
+      byName.set(d.name, node);
+      const parts = d.name.split("::");
+      let parent = null;
+      for (let i = parts.length - 1; i > 0 && !parent; i--) parent = byName.get(parts.slice(0, i).join("::"));
+      if (parent) { node.crumb = ""; parent.children.push(node); }
+      else { node.crumb = parts.length > 1 ? parts.slice(0, -1).join(" › ") : ""; roots.push(node); }
+    }
+    return roots;
+  }
+
+  const OPEN_KEY = "quizki.openFolders";
+  const openFolders = new Set((() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || []; } catch { return []; } })());
+  const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify([...openFolders])); } catch {} };
+  const countLeaves = n => n.children.reduce((a, c) => a + 1 + countLeaves(c), 0);
+
+  function renderDeckTiles(grid, nodes) {
+    for (const d of nodes) {
+      const dueN = d.new + d.learn + d.review;
+      const mpct = d.total ? Math.round(100 * d.mastered / d.total) : 0;
+      const kids = d.children.length;
+      const body = `
+        ${d.crumb ? `<div class="parent">${esc(d.crumb)}</div>` : ""}
+        <h3>${kids ? "📁 " : ""}${esc(d.short)}</h3>
+        <div class="badges">
+          <span class="badge">${plural(d.total, "card")}</span>
+          ${kids ? `<span class="badge">${countLeaves(d)} ${countLeaves(d) === 1 ? "category" : "categories"}</span>` : ""}
+          ${dueN ? `<span class="badge due">${dueN} due</span>` : d.total ? `<span class="badge ok">✓ caught up</span>` : ""}
+        </div>
+        <span class="spacer"></span>
+        <div><div class="progress-label"><span>Learn mastery</span><span>${mpct}%</span></div>
+        <div class="meter"><span class="m-good" style="width:${mpct}%"></span></div></div>`;
+      if (!kids) { grid.appendChild(h(`<a class="deck-card" href="#/deck/${d.id}">${body}</a>`)); continue; }
+
+      const key = String(d.id);
+      const tile = h(`<div class="deck-card folder" role="button" tabindex="0" aria-expanded="false">${body}
+        <div class="folder-foot"><span class="folder-toggle">Show categories <span class="chev">▾</span></span>
+          <a class="btn btn-sm btn-primary" href="#/deck/${d.id}" title="Study every card in ${esc(d.short)}">Study all</a></div></div>`);
+      const drawer = h(`<div class="subdecks"><div class="decks"></div></div>`);
+      renderDeckTiles(drawer.firstElementChild, d.children);
+      const set = open => {
+        tile.classList.toggle("open", open); drawer.classList.toggle("open", open);
+        tile.setAttribute("aria-expanded", open);
+        tile.querySelector(".folder-toggle").firstChild.textContent = open ? "Hide categories " : "Show categories ";
+        open ? openFolders.add(key) : openFolders.delete(key); saveOpen();
+      };
+      const toggle = e => { if (e.target.closest("a")) return; set(!tile.classList.contains("open")); };
+      tile.addEventListener("click", toggle);
+      tile.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
+      grid.append(tile, drawer);
+      set(openFolders.has(key));
+    }
+  }
 
   /* ------------------------------------------------ import .apkg */
   function importDialog() {
