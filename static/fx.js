@@ -115,17 +115,19 @@ const FX = (() => {
   }
 
   const PRAISE = ["Nice!", "Correct!", "Great!", "Yes!", "Nailed it!", "Awesome!", "Perfect!", "Brilliant!"];
+  // you can be on fire... so your forest doesn't have to be
   const MILESTONES = {
-    3: ["3 in a row!", "Warming up 🔥"],
-    5: ["5 STREAK! 🔥", "You're on fire"],
-    10: ["10 STREAK! 🔥🔥", "Unstoppable"],
-    15: ["15 STREAK! 🔥🔥🔥", "Brain = huge"],
-    20: ["20 STREAK! 🚀", "Legendary"],
-    30: ["30 STREAK! 👑", "Absolute royalty"],
-    50: ["50 STREAK! 💥", "Are you even human?"],
-    75: ["75 STREAK! 🤯", "Mind-blowing"],
-    100: ["100 STREAK! 💯", "Hall of fame"],
+    3: ["3 in a row!", "Sparks are flying ✨"],
+    5: ["5 STREAK! 🔥", "You're on fire. Your forest isn't 🌲"],
+    10: ["10 STREAK! 🔥🔥", "Hot streak, cool forest 🌲💨"],
+    15: ["15 STREAK! 🔥🔥🔥", "Too hot for storm clouds ☀️"],
+    20: ["20 STREAK! 🚀", "Lightning can't catch you ⚡"],
+    30: ["30 STREAK! 👑", "Certified forest ranger 🌲👑"],
+    50: ["50 STREAK! 💥", "The only wildfire here is your brain 🧠🔥"],
+    75: ["75 STREAK! 🤯", "Mother Nature is taking notes 🌿"],
+    100: ["100 STREAK! 💯", "Legend of the forest 🦄"],
   };
+  const BIG = [["{n} STREAK! 🔥", "Still blazing. Forest still safe 🌲"], ["{n} STREAK! ⚡", "Storms are scared of you"], ["{n} STREAK! 🌳", "You're growing a rainforest"]];
 
   function centerOf(el) {
     if (!el) return { x: innerWidth / 2, y: innerHeight / 2 };
@@ -152,7 +154,7 @@ const FX = (() => {
     burst(x, y, 18 + Math.min(combo, 20) * 3, 1 + Math.min(combo, 20) / 30);
     floatText(combo >= 3 ? `${PRAISE[(Math.random() * PRAISE.length) | 0]} ×${combo}` : PRAISE[(Math.random() * PRAISE.length) | 0], x, y - 20);
     renderCombo(true);
-    const m = MILESTONES[combo] || (combo > 100 && combo % 25 === 0 ? [`${combo} STREAK! 🔥`, "Keep going!"] : null);
+    const m = MILESTONES[combo] || (combo > 100 && combo % 25 === 0 ? BIG[(combo / 25) % BIG.length].map(x => x.replace("{n}", combo)) : null);
     if (m) {
       banner(m[0], m[1]);
       flash();
@@ -182,10 +184,25 @@ const FX = (() => {
     tone([523.25, 659.25, 783.99, 1046.5, 1318.5], .11, "triangle", .1);
   }
 
+  /** A "you earned something" card that pops up from the bottom. */
+  let rewardEl = null, rewardTimer = 0;
+  function reward(emoji, title, sub = "", tier = "") {
+    if (!rewardEl) { rewardEl = document.createElement("div"); rewardEl.className = "reward-pop"; rewardEl.setAttribute("role", "status"); document.body.appendChild(rewardEl); }
+    rewardEl.className = `reward-pop ${tier}`;
+    rewardEl.innerHTML = `<span class="r-emoji">${emoji}</span><span><b>${title}</b><small>${sub}</small></span>`;
+    void rewardEl.offsetWidth;
+    rewardEl.classList.add("show");
+    const r = rewardEl.getBoundingClientRect();
+    burst(r.left + 40, r.top + r.height / 2, tier === "legendary" ? 120 : 50);
+    tone(tier === "legendary" ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568] : [659.25, 783.99, 1046.5], .09, "triangle", .08);
+    clearTimeout(rewardTimer);
+    rewardTimer = setTimeout(() => rewardEl.classList.remove("show"), tier === "legendary" ? 5000 : 3600);
+  }
+
   function reset() { combo = 0; best = 0; comboEl.className = "combo"; }
 
   return {
-    burst, rain, correct, wrong, celebrate, reset, banner, tone, centerOf,
+    burst, rain, correct, wrong, celebrate, reset, banner, tone, centerOf, reward,
     get combo() { return combo; },
     get best() { return best; },
   };

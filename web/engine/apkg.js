@@ -76,7 +76,7 @@ const Apkg = (() => {
         decks = rows(db, "select id, name from decks").map(d => ({ id: d.id, name: d.name.split("\x1f").join("::") }));
       } else {
         const c = rows(db, "select models, decks, conf from col")[0];
-        try { const conf = JSON.parse(c.conf || "{}"); extra = { learn: conf.ankilearn_learn, activity: conf.ankilearn_activity }; } catch (e) {}
+        try { const conf = JSON.parse(c.conf || "{}"); extra = { learn: conf.ankilearn_learn, activity: conf.ankilearn_activity, rewards: conf.quizki_rewards }; } catch (e) {}
         for (const m of Object.values(JSON.parse(c.models || "{}"))) {
           notetypes.push({
             id: +m.id, name: m.name, type: m.type === 1 ? 1 : 0, css: m.css || "", sortf: m.sortf || 0,
@@ -204,6 +204,16 @@ const Apkg = (() => {
       for (const [k, v] of Object.entries(pkg.extra.activity)) if (/^\d{4}-\d\d-\d\d$/.test(k)) act[k] = Math.max(act[k] || 0, +v || 0);
       Store.putMeta("activity", act);
     }
+    // forest rewards: merge by id so restoring the same backup twice doesn't double them
+    if (Array.isArray(pkg.extra.rewards) && pkg.extra.rewards.length) {
+      const items = (col.meta.rewards || []).slice(), have = new Set(items.map(r => r.id));
+      for (const r of pkg.extra.rewards)
+        if (r && ["tree", "animal", "gust"].includes(r.kind) && typeof r.type === "string" && r.type.length <= 16 && !have.has(r.id)) {
+          have.add(r.id); items.push({ kind: r.kind, type: r.type, streak: +r.streak || 0, date: String(r.date || "").slice(0, 10), id: String(r.id || Math.random()) });
+        }
+      items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      Store.putMeta("rewards", E.trimRewards(items));
+    }
     if (pkg.extra.learn && typeof pkg.extra.learn === "object") {
       const learn = { ...(col.meta.learn || {}) };
       const size = s => Object.keys((s && s.levels) || {}).length;
@@ -301,7 +311,7 @@ const Apkg = (() => {
     for (const [k, v] of Object.entries(col.meta.learn || {})) if (deckIds.has(+k)) learn[k] = v;
     db.run("insert into col values (1,?,?,?,11,0,0,0,?,?,?,?,?)", [col.meta.crt, now, now,
       JSON.stringify({ nextPos: col.meta.nextPos || 1, curDeck: 1, activeDecks: [1], sortType: "noteFld", sortBackwards: false, addToCur: true, estTimes: true, dueCounts: true, collapseTime: 1200, newSpread: 0, timeLim: 0,
-        ankilearn_learn: learn, ankilearn_activity: did == null ? col.meta.activity || {} : {} }),
+        ankilearn_learn: learn, ankilearn_activity: did == null ? col.meta.activity || {} : {}, quizki_rewards: did == null ? col.meta.rewards || [] : [] }),
       JSON.stringify(models), JSON.stringify(decks), JSON.stringify({ 1: DCONF }), "{}"]);
 
     const media = new Set();

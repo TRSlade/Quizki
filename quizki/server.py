@@ -137,6 +137,16 @@ def activity():
     return jsonify(ok=True)
 
 
+@app.post("/api/rewards")
+def add_reward():
+    b = body()
+    try:
+        n = engine.add_reward(str(b.get("kind", "")), str(b.get("type", "")), int(b.get("streak", 0)))
+    except ValueError:
+        return jsonify(error="That reward isn't valid."), 400
+    return jsonify(ok=True, count=n)
+
+
 # ---------------------------------------------------------------- spaced review
 
 @app.get("/api/decks/<int:did>/review")

@@ -77,6 +77,9 @@ DEFAULT_COL = APP_DIR / "collection.anki2"
 
 LEARN_KEY = "ankilearn_learn"  # stored inside the collection config, so it syncs (old name kept so existing progress carries over)
 ACTIVITY_KEY = "ankilearn_activity"
+REWARDS_KEY = "quizki_rewards"  # forest trees/animals earned with answer streaks
+REWARD_KINDS = {"tree", "animal", "gust"}  # gust = 10 right in a row (blows a storm cloud away)
+REWARDS_CAP = 5000
 
 RATINGS = {
     1: CardAnswer.AGAIN,
@@ -304,6 +307,20 @@ class Engine:
         act[key] = act.get(key, 0) + n
         self.col.set_config(ACTIVITY_KEY, act)
 
+    def add_reward(self, kind: str, typ: str, streak: int) -> int:
+        """Remember a bonus tree / animal earned with an answer streak. Returns how many are owned."""
+        if kind not in REWARD_KINDS or not typ or len(typ) > 16:
+            raise ValueError("bad reward")
+        with self.lock:
+            items = list(self.col.get_config(REWARDS_KEY, []) or [])
+            items.append({"kind": kind, "type": typ, "streak": max(0, int(streak)),
+                          "date": self.today().isoformat(), "id": f"{int(time.time() * 1000)}-{len(items)}"})
+            while len(items) > REWARDS_CAP:  # forget the oldest streak log entries first, never trees / animals
+                i = next((k for k, r in enumerate(items) if r.get("kind") == "gust"), 0)
+                items.pop(i)
+            self.col.set_config(REWARDS_KEY, items)
+            return len(items)
+
     # -- decks
     def deck_list(self) -> list[dict]:
         with self.lock:
@@ -522,6 +539,7 @@ class Engine:
                 "dailyGoal": load_settings().get("daily_goal", 30),
                 "totalCards": col.card_count(),
                 "totalNotes": col.note_count(),
+                "rewards": col.get_config(REWARDS_KEY, []) or [],
             }
 
     # -- import / export

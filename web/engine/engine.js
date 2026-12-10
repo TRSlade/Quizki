@@ -324,6 +324,21 @@ const Engine = (() => {
     Store.putMeta("activity", act);
   }
 
+  // forget the oldest streak log entries first, never trees / animals
+  function trimRewards(items) {
+    while (items.length > 5000) { const i = items.findIndex(r => r.kind === "gust"); items.splice(i < 0 ? 0 : i, 1); }
+    return items;
+  }
+
+  function addReward(kind, type, streak) {
+    if (!["tree", "animal", "gust"].includes(kind) || !type || String(type).length > 16) throw httpError(400, "That reward isn't valid.");
+    const items = (col.meta.rewards || []).slice();
+    items.push({ kind, type: String(type), streak: Math.max(0, +streak || 0), date: Sched.dayKey(Date.now()), id: `${Date.now()}-${items.length}` });
+    trimRewards(items);
+    Store.putMeta("rewards", items);
+    return items.length;
+  }
+
   function saveLearn(did, state, answered) {
     Store.putMeta("learn", { ...(col.meta.learn || {}), [did]: state || {} });
     if (answered) logActivity(answered);
@@ -355,7 +370,7 @@ const Engine = (() => {
     const last = col.meta.lastBackup || 0;
     const backupDue = keys.length >= 3 && Date.now() - last > 14 * 86400 * 1000;
     return { days, streak, bestStreak: best, today: days[todayKey] || 0, todayDate: todayKey,
-      dailyGoal: col.meta.dailyGoal || 30, totalCards: col.cards.size, totalNotes: col.notes.size, backupDue, lastBackup: last || null };
+      dailyGoal: col.meta.dailyGoal || 30, totalCards: col.cards.size, totalNotes: col.notes.size, rewards: col.meta.rewards || [], backupDue, lastBackup: last || null };
   }
 
   /* ---------------------------------------------------------------- media */
@@ -375,7 +390,7 @@ const Engine = (() => {
 
   return {
     ready, deckList, createDeck, renameDeck, deleteDeck, addNote, deckNotes, updateNote, deleteNote, studyItems,
-    nextReview, answerReview, undo, saveLearn, logActivity, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
+    nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
     httpError, notetypes: () => [...col.notetypes.values()],
     learnState: did => (col.meta.learn || {})[did] || {},
   };

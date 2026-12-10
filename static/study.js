@@ -305,6 +305,7 @@
         sessionCorrect++;
         st.levels[it.id] = nextLevel(it);
         FX.correct(el || card);
+        Forest.earn(FX.combo);
       } else {
         FX.wrong(card);
         // bring it back later this round (max 3 tries, then it waits for the next round)
@@ -322,6 +323,7 @@
       sessionCorrect++;
       st.levels[it.id] = nextLevel(it);
       FX.correct(card);
+      Forest.earn(FX.combo);
       paintBar(); save();
       setTimeout(ask, 700);
     }
@@ -763,6 +765,7 @@
             a.el.classList.remove("sel");
             a.el.classList.add("hit"); el.classList.add("hit");
             FX.correct(el);
+            Forest.earn(FX.combo);
             setTimeout(() => { a.el.classList.add("gone"); el.classList.add("gone"); }, 250);
             if (--left === 0) finish((performance.now() - t0) / 1000 + penalty);
           } else {

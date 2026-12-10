@@ -408,6 +408,40 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 @keyframes drop { to { transform: translateY(280px); } }
 .forest-svg .ghost-fire { animation: douse 2.6s ease-in forwards; }
 @keyframes douse { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
+.forest-svg .critter text { animation: bob 2.4s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: bottom center; }
+.forest-svg .critter.legendary text { filter: drop-shadow(0 0 4px #fff7b0); }
+@keyframes bob { to { translate: 0 -2px; } }
+.forest-svg .critter.pop { animation: critter-pop 1.2s cubic-bezier(.2, 1.6, .4, 1) both; transform-box: fill-box; transform-origin: bottom center; }
+@keyframes critter-pop { from { opacity: 0; scale: 0; } }
+.forest-svg .cloud { transform-box: fill-box; }
+.forest-svg .cloud.roll-in { animation: cloud-in 1.6s ease-out both; }
+@keyframes cloud-in { from { opacity: 0; translate: -120px 0; } }
+.forest-svg .cloud.blow-away { animation: cloud-out 2.2s ease-in forwards; animation-delay: .5s; }
+@keyframes cloud-out { to { opacity: 0; translate: 260px -30px; } }
+.forest-svg.stormy .clouds { animation: rumble 3s ease-in-out infinite; }
+@keyframes rumble { 0%, 90%, 100% { translate: 0 0; } 93% { translate: 2px 0; } 96% { translate: -2px 0; } }
+.forest-goals { margin-top: 6px; font-size: .85rem; align-items: center; }
+.cloud-meter { display: inline-flex; align-items: center; gap: 6px; }
+.cloud-meter .dots { display: inline-flex; gap: 3px; }
+.cloud-meter .dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2); border: 1px solid #0001; }
+.cloud-meter .dots span.on { background: #5b6478; }
+.cloud-meter .dots span.on:nth-child(n+7) { background: #3a3f52; box-shadow: 0 0 0 2px #ffcd1f55; }
+
+/* reward pop-up (fruit trees / animals / banked streaks) */
+.reward-pop {
+  position: fixed; left: 50%; bottom: 28px; z-index: 62; display: flex; align-items: center; gap: 14px; max-width: min(92vw, 460px);
+  padding: 14px 22px 14px 16px; border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 14px 40px rgba(20, 30, 60, .28);
+  border: 3px solid var(--good); opacity: 0; transform: translate(-50%, 40px) scale(.9); transition: opacity .3s, transform .4s cubic-bezier(.2, 1.5, .4, 1); pointer-events: none;
+}
+.reward-pop.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.reward-pop .r-emoji { font-size: 2.6rem; line-height: 1; }
+.reward-pop.show .r-emoji { animation: reward-wiggle .9s .2s; }
+.reward-pop b { display: block; font-size: 1.1rem; }
+.reward-pop small { display: block; color: var(--muted); margin-top: 2px; }
+.reward-pop.rare { border-color: #ff9f1c; }
+.reward-pop.legendary { border-color: transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(90deg, #ff4d6d, #ffcd1f, #18ae79, #4255ff, #c026d3) border-box; }
+.reward-pop.gust, .reward-pop.chip { border-color: var(--primary); }
+@keyframes reward-wiggle { 25% { transform: rotate(-12deg) scale(1.2); } 60% { transform: rotate(10deg) scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .forest-svg * { animation: none !important; } }
 
 /* ---------- fit-to-window questions + zoom */

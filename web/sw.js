@@ -103,6 +103,7 @@ async function route(req, path, url) {
   if (is("GET", /^notetype\.css$/))
     return new Response(Render.notetypeCss(Engine.notetypes(), BASE), { headers: { "Content-Type": "text/css", "Cache-Control": "no-store" } });
   if (is("PUT", /^decks\/(\d+)\/learn$/)) { const b = await body(req); Engine.saveLearn(+p[1], b.state || {}, +b.answered || 0); return { ok: true }; }
+  if (is("POST", /^rewards$/)) { const b = await body(req); return { ok: true, count: Engine.addReward(b.kind, b.type, b.streak) }; }
   if (is("POST", /^activity$/)) { Engine.logActivity(+(await body(req)).count || 1); return { ok: true }; }
   if (is("GET", /^decks\/(\d+)\/review$/)) return Engine.nextReview(+p[1]);
   if (is("POST", /^review\/answer$/)) { const b = await body(req); Engine.answerReview(+b.id, +b.rating); return { ok: true }; }
