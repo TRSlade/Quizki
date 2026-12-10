@@ -326,12 +326,18 @@ const Engine = (() => {
 
   // forget the oldest streak log entries first, never trees / animals
   function trimRewards(items) {
-    while (items.length > 5000) { const i = items.findIndex(r => r.kind === "gust"); items.splice(i < 0 ? 0 : i, 1); }
+    while (items.length > 5000) {
+      // forget the oldest gusts first, then fold old sunshine together so none is lost
+      const i = items.findIndex(r => r.kind === "gust");
+      const xs = items.map((r, k) => r.kind === "xp" ? k : -1).filter(k => k >= 0);
+      if (i < 0 && xs.length >= 2) { const [b] = items.splice(xs[1], 1); items[xs[0]] = { ...items[xs[0]], type: String((+items[xs[0]].type || 0) + (+b.type || 0)) }; }
+      else items.splice(i < 0 ? 0 : i, 1);
+    }
     return items;
   }
 
   function addReward(kind, type, streak) {
-    if (!["tree", "animal", "gust"].includes(kind) || !type || String(type).length > 16) throw httpError(400, "That reward isn't valid.");
+    if (!["tree", "animal", "gust", "xp"].includes(kind) || !type || String(type).length > 16) throw httpError(400, "That reward isn't valid.");
     const items = (col.meta.rewards || []).slice();
     items.push({ kind, type: String(type), streak: Math.max(0, +streak || 0), date: Sched.dayKey(Date.now()), id: `${Date.now()}-${items.length}` });
     trimRewards(items);

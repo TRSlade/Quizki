@@ -431,6 +431,10 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 .forest-svg.stormy .clouds { animation: rumble 3s ease-in-out infinite; }
 @keyframes rumble { 0%, 90%, 100% { translate: 0 0; } 93% { translate: 2px 0; } 96% { translate: -2px 0; } }
 .forest-goals { margin-top: 6px; font-size: .85rem; align-items: center; }
+.xp-goal { display: inline-flex; align-items: center; gap: 6px; }
+.xp-bar { display: inline-block; width: 90px; height: 8px; border-radius: 99px; background: var(--surface-2); border: 1px solid #0001; overflow: hidden; }
+.xp-bar span { display: block; height: 100%; background: linear-gradient(90deg, #ffcd1f, #ff9a1f); border-radius: inherit; transition: width .6s; }
+.reward-pop.xp { border-color: #ffcd1f; }
 .cloud-meter { display: inline-flex; align-items: center; gap: 6px; }
 .cloud-meter .dots { display: inline-flex; gap: 3px; }
 .cloud-meter .dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2); border: 1px solid #0001; }

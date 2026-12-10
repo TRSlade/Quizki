@@ -16,11 +16,19 @@ const Forest = (() => {
   const AFTER_STRIKE = 4;  // clouds left once the storm has spent itself
   const GUST_RUN = 10;     // every 10 right in a row blows one cloud away
 
-  /* ---- reward rules (meant to be hard):
-   *   🌳 fruit tree: 50 right in a row, OR bank 20 streaks of 10
+  /* ---- reward rules:
+   *   ☀️ sunshine (stored as "xp"): 3 in a row +10, 5 in a row +20, then every 10 in a row pays more and more
+   *         (10 → 50, 20 → 75, 30 → 115 … growing ×1.5 each time, topping out at XP_MAX)
+   *   🌳 fruit tree: every XP_PER_TREE sunshine (50 straight is always enough for one)
    *   🐿️ woodland animal: comes with every 3rd fruit tree
    *   🦊 rare animal: 100 in a row      🦄 legendary animal: 200 in a row */
-  const CHIPS_PER_TREE = 20, CHIP_RUN = 10, TREE_RUN = 50, RARE_RUN = 100, LEGEND_RUN = 200;
+  const XP_PER_TREE = 500, XP_MAX = 400, RARE_RUN = 100, LEGEND_RUN = 200;
+  function xpFor(n) {
+    if (n === 3) return 10;
+    if (n === 5) return 20;
+    if (n <= 0 || n % GUST_RUN) return 0;
+    return Math.min(XP_MAX, Math.round(50 * Math.pow(1.5, n / GUST_RUN - 1) / 5) * 5);
+  }
 
   const FRUIT = {
     apple: { name: "apple tree", emoji: "🍎", fruit: "#e8433a" }, orange: { name: "orange tree", emoji: "🍊", fruit: "#ff9a1f" },
@@ -35,9 +43,8 @@ const Forest = (() => {
   const tierOf = type => Object.keys(ANIMALS).find(t => type in ANIMALS[t]) || "common";
   const nameOf = r => r.kind === "tree" ? (FRUIT[r.type] || FRUIT.apple).name : (ANIMALS[tierOf(r.type)][r.type] || "friend");
   const countOf = (list, kind) => list.filter(r => r.kind === kind).length;
-  // a "gust" is logged for every 10 in a row; each one is a banked "streak of 10"
-  const chipsOf = list => list.filter(r => r.kind === "gust" && r.streak > 0 && r.streak % CHIP_RUN === 0).length;
-  const chipProgress = list => chipsOf(list) % CHIPS_PER_TREE;
+  const xpOf = list => list.reduce((a, r) => a + (r.kind === "xp" ? +r.type || 0 : 0), 0);
+  const xpProgress = list => xpOf(list) % XP_PER_TREE;
 
   // small deterministic PRNG so each tree / cloud keeps its spot and look
   function rng(seed) {
@@ -95,16 +102,18 @@ const Forest = (() => {
 
   /** Everything an answer streak of exactly `n` earns, given what's already owned. */
   function rewardsFor(n, have) {
-    if (n <= 0 || n % GUST_RUN) return [];
+    const xp = xpFor(n);
+    if (!xp) return [];
     const out = [], all = have.slice();
     const add = r => { out.push(r); all.push({ ...r, streak: n }); };
     const tree = () => {
       add({ kind: "tree", type: pick(Object.keys(FRUIT), "tree", all), tier: "tree" });
       if (countOf(all, "tree") % 3 === 0) add({ kind: "animal", type: pick(Object.keys(ANIMALS.common), "animal", all), tier: "common" });
     };
-    add({ kind: "gust", type: String(GUST_RUN), tier: "gust" });
-    if (n % CHIP_RUN === 0 && chipsOf(all) % CHIPS_PER_TREE === 0) tree();
-    if (n === TREE_RUN) tree();
+    const before = Math.floor(xpOf(all) / XP_PER_TREE);
+    add({ kind: "xp", type: String(xp), tier: "xp" });
+    if (n % GUST_RUN === 0) add({ kind: "gust", type: String(GUST_RUN), tier: "gust" });
+    for (let i = Math.floor(xpOf(all) / XP_PER_TREE) - before; i > 0; i--) tree();
     if (n === RARE_RUN) add({ kind: "animal", type: pick(Object.keys(ANIMALS.rare), "animal", all), tier: "rare" });
     if (n % LEGEND_RUN === 0) add({ kind: "animal", type: pick(Object.keys(ANIMALS.legendary), "animal", all), tier: "legendary" });
     return out;
@@ -119,7 +128,7 @@ const Forest = (() => {
 
   /** Call after a correct answer in a graded mode, with the current answer streak. */
   function earn(n) {
-    if (n <= 0 || n % GUST_RUN) return;
+    if (!xpFor(n)) return;
     queue = queue.then(() => earnNow(n)).catch(() => {});
   }
   async function earnNow(n) {
@@ -129,7 +138,8 @@ const Forest = (() => {
       try { await App.api("POST", "api/rewards", { kind: r.kind, type: r.type, streak: n }); owned.push({ ...r, streak: n }); }
       catch (e) { return; }
     }
-    const hadClouds = weather && weather.clouds > 0;
+    const xp = xpFor(n), xpLine = `${xpProgress(owned)} / ${XP_PER_TREE} ☀️ toward your next fruit tree`;
+    const hadClouds = n % GUST_RUN === 0 && weather && weather.clouds > 0;
     if (hadClouds) weather.clouds--;
     const cloudNote = hadClouds ? (weather.clouds ? `💨 Blew away a storm cloud (${weather.clouds} left)` : "💨 Blew away the last storm cloud! ☀️") : "";
     const best = got.find(r => r.tier === "legendary") || got.find(r => r.tier === "rare") || got.find(r => r.kind === "tree") || got.find(r => r.kind === "animal");
@@ -140,14 +150,11 @@ const Forest = (() => {
       title = best.kind === "tree" ? `You grew ${/^[aeiou]/.test(label) ? "an" : "a"} ${label}!`
         : best.tier === "legendary" ? `A legendary ${label} appeared!` : best.tier === "rare" ? `A rare ${label} joined your forest!` : `A ${label} moved into your forest!`;
       const pet = best.kind === "tree" && got.find(r => r.tier === "common");
-      sub = pet ? `…and a ${nameOf(pet)} ${pet.type} moved in with it!` : `${n} in a row · see it on the home page`;
-    } else if (n % CHIP_RUN === 0) {
-      emoji = "🌱"; tier = "chip"; title = `${n} in a row! Streak banked`;
-      sub = `${chipProgress(owned)} / ${CHIPS_PER_TREE} streaks of ${CHIP_RUN} toward a fruit tree${n < TREE_RUN ? ` (or get ${TREE_RUN} in a row)` : ""}`;
-    } else if (hadClouds) {
-      emoji = "💨"; tier = "gust"; title = cloudNote.replace(/^💨 /, ""); sub = `${n} in a row`;
-    } else return;
-    if (cloudNote && tier !== "gust") sub += ` · ${cloudNote}`;
+      sub = pet ? `…and a ${nameOf(pet)} ${pet.type} moved in with it!` : `${n} in a row · +${xp} sunshine · see it on the home page`;
+    } else {
+      emoji = "☀️"; tier = n % GUST_RUN ? "xp" : "chip"; title = `+${xp} sunshine · ${n} in a row!`; sub = xpLine;
+    }
+    if (cloudNote) sub += ` · ${cloudNote}`;
     setTimeout(() => FX.reward(emoji, title, sub, tier), 900);
   }
 
@@ -303,7 +310,8 @@ const Forest = (() => {
     if (pets) bits.push(`🦊 ${pets} animal${pets === 1 ? "" : "s"}`);
     if (burning) bits.push(`🔥 ${burning} burning`);
     if (stumps) bits.push(`🪵 ${stumps} stump${stumps === 1 ? "" : "s"}`);
-    const goals = `<span title="In Learn: ${TREE_RUN} right in a row grows a fruit tree, and so does banking ${CHIPS_PER_TREE} streaks of ${CHIP_RUN}. Every 3rd fruit tree brings an animal. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal.">🌱 ${chipProgress(rw)}/${CHIPS_PER_TREE} streaks of ${CHIP_RUN} toward a fruit tree ⓘ</span>`;
+    const xpNow = xpProgress(rw);
+    const goals = `<span class="xp-goal" title="Soak up sunshine with answer streaks in Learn and Match: 3 in a row +10, 5 in a row +20, 10 in a row +50, and every 10 after that pays more (20 → +75, 30 → +115, up to +${XP_MAX}). Every ${XP_PER_TREE} sunshine grows a fruit tree, and every 3rd fruit tree brings an animal. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal.">☀️ <span class="xp-bar"><span style="width:${(xpNow / XP_PER_TREE * 100).toFixed(1)}%"></span></span> ${xpNow}/${XP_PER_TREE} sunshine toward a fruit tree ⓘ</span>`;
     return `<div class="forest-cap"><span>${msg}</span><span class="muted">${bits.join(" · ")}</span></div>
       <div class="forest-cap forest-goals muted">${state.empty ? "" : cloudMeter(state.fire ? 0 : n)}${goals}</div>`;
   }
@@ -366,5 +374,5 @@ const Forest = (() => {
   /** True while the forest is burning (used to celebrate the rain when studying resumes). */
   const isBurning = s => s && s.todayDate ? compute(s.days || {}, s.todayDate, s.rewards || []).fire : false;
 
-  return { compute, render, isBurning, earn, rewardsFor, RULES: { STORM, MISS_CLOUDS, GUST_RUN, CHIP_RUN, CHIPS_PER_TREE, TREE_RUN, RARE_RUN, LEGEND_RUN } };
+  return { compute, render, isBurning, earn, rewardsFor, xpFor, RULES: { STORM, MISS_CLOUDS, GUST_RUN, XP_PER_TREE, XP_MAX, RARE_RUN, LEGEND_RUN } };
 })();

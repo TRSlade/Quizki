@@ -207,10 +207,10 @@ const FX = (() => {
     void rewardEl.offsetWidth;
     rewardEl.classList.add("show");
     const r = rewardEl.getBoundingClientRect();
-    burst(r.left + 40, r.top + r.height / 2, tier === "legendary" ? 120 : 50);
+    if (tier !== "xp") burst(r.left + 40, r.top + r.height / 2, tier === "legendary" ? 120 : 50);
     tone(tier === "legendary" ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568] : [659.25, 783.99, 1046.5], .09, "triangle", .08);
     clearTimeout(rewardTimer);
-    rewardTimer = setTimeout(() => rewardEl.classList.remove("show"), tier === "legendary" ? 5000 : 3600);
+    rewardTimer = setTimeout(() => rewardEl.classList.remove("show"), tier === "legendary" ? 5000 : tier === "xp" ? 2200 : 3600);
   }
 
   /** New screen / study session: keep the streak (just redraw its pill), start a fresh session best. */

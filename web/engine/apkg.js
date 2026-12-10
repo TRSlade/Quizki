@@ -208,7 +208,7 @@ const Apkg = (() => {
     if (Array.isArray(pkg.extra.rewards) && pkg.extra.rewards.length) {
       const items = (col.meta.rewards || []).slice(), have = new Set(items.map(r => r.id));
       for (const r of pkg.extra.rewards)
-        if (r && ["tree", "animal", "gust"].includes(r.kind) && typeof r.type === "string" && r.type.length <= 16 && !have.has(r.id)) {
+        if (r && ["tree", "animal", "gust", "xp"].includes(r.kind) && typeof r.type === "string" && r.type.length <= 16 && !have.has(r.id)) {
           have.add(r.id); items.push({ kind: r.kind, type: r.type, streak: +r.streak || 0, date: String(r.date || "").slice(0, 10), id: String(r.id || Math.random()) });
         }
       items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
