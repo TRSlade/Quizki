@@ -17,10 +17,10 @@ const Forest = (() => {
   const GUST_RUN = 10;     // every 10 right in a row blows one cloud away
 
   /* ---- reward rules (meant to be hard):
-   *   🌳 fruit tree: 50 right in a row, OR bank 10 streaks of 20
+   *   🌳 fruit tree: 50 right in a row, OR bank 20 streaks of 10
    *   🐿️ woodland animal: comes with every 3rd fruit tree
    *   🦊 rare animal: 100 in a row      🦄 legendary animal: 200 in a row */
-  const CHIPS_PER_TREE = 10, CHIP_RUN = 20, TREE_RUN = 50, RARE_RUN = 100, LEGEND_RUN = 200;
+  const CHIPS_PER_TREE = 20, CHIP_RUN = 10, TREE_RUN = 50, RARE_RUN = 100, LEGEND_RUN = 200;
 
   const FRUIT = {
     apple: { name: "apple tree", emoji: "🍎", fruit: "#e8433a" }, orange: { name: "orange tree", emoji: "🍊", fruit: "#ff9a1f" },
@@ -35,7 +35,7 @@ const Forest = (() => {
   const tierOf = type => Object.keys(ANIMALS).find(t => type in ANIMALS[t]) || "common";
   const nameOf = r => r.kind === "tree" ? (FRUIT[r.type] || FRUIT.apple).name : (ANIMALS[tierOf(r.type)][r.type] || "friend");
   const countOf = (list, kind) => list.filter(r => r.kind === kind).length;
-  // a "gust" is logged for every 10 in a row; the ones at 20, 40, ... are the banked "streaks of 20"
+  // a "gust" is logged for every 10 in a row; each one is a banked "streak of 10"
   const chipsOf = list => list.filter(r => r.kind === "gust" && r.streak > 0 && r.streak % CHIP_RUN === 0).length;
   const chipProgress = list => chipsOf(list) % CHIPS_PER_TREE;
 
