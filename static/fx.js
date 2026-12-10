@@ -100,7 +100,9 @@ const FX = (() => {
   }
 
   function banner(big, small = "") {
-    bannerEl.innerHTML = `${big}${small ? `<small>${small}</small>` : ""}`;
+    // emoji keep their own colors (the gradient would turn them into blobs)
+    const emo = t => t.replace(/(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu, '<span class="emo">$1</span>');
+    bannerEl.innerHTML = `<span class="b-big">${emo(big)}</span>${small ? `<small>${small}</small>` : ""}`;
     bannerEl.classList.remove("show");
     void bannerEl.offsetWidth;
     bannerEl.classList.add("show");

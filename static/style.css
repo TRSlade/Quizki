@@ -326,17 +326,27 @@ label.check input { width: 18px; height: 18px; accent-color: var(--primary); }
 @keyframes rainbow { to { background-position: 300% 0; } }
 .float-text {
   position: fixed; z-index: 61; pointer-events: none; font-weight: 900; font-size: 1.4rem; color: var(--good);
-  text-shadow: 0 2px 0 var(--surface); animation: floatUp 1s ease-out forwards; transform: translate(-50%, 0);
+  animation: floatUp 1s ease-out forwards; transform: translate(-50%, 0); white-space: nowrap;
+  /* frosted pill so it stays readable over images and text */
+  padding: 3px 14px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(20, 30, 60, .22);
 }
 @keyframes floatUp { to { transform: translate(-50%, -70px); opacity: 0; } }
 .banner {
   position: fixed; left: 50%; top: 40%; z-index: 62; pointer-events: none; transform: translate(-50%, -50%) scale(.3);
-  font-size: clamp(2rem, 6vw, 4rem); font-weight: 900; text-align: center; opacity: 0; white-space: nowrap;
+  font-size: clamp(2rem, 6vw, 4rem); font-weight: 900; text-align: center; opacity: 0; max-width: 92vw;
+  /* frosted card behind the text so it's readable over busy images */
+  padding: .25em .7em .3em; border-radius: 26px; background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: 0 18px 50px rgba(20, 30, 60, .3), 0 0 0 3px color-mix(in srgb, var(--fire2) 35%, transparent);
+}
+.banner .b-big {
+  display: block; white-space: nowrap; line-height: 1.15;
   background: linear-gradient(135deg, var(--fire1), var(--fire2), #c026d3); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 4px 12px rgba(0,0,0,.2));
 }
 .banner.show { animation: bannerIn 1.8s cubic-bezier(.2,1.4,.4,1) forwards; }
-.banner small { display: block; font-size: .35em; color: var(--text); -webkit-text-fill-color: var(--text); }
+.banner .b-big .emo { color: #000; -webkit-text-fill-color: currentColor; }
+.banner small { display: block; font-size: max(.35em, 1rem); font-weight: 800; color: var(--text); margin-top: .2em; white-space: normal; }
 @keyframes bannerIn {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(.3) rotate(-6deg); }
   20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1) rotate(2deg); }
