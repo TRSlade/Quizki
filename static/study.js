@@ -304,8 +304,8 @@
       if (ok) {
         sessionCorrect++;
         st.levels[it.id] = nextLevel(it);
-        FX.correct(el || card);
-        Forest.earn(FX.combo);
+        FX.correct(el || card, true);
+        Forest.earn(FX.graded);
       } else {
         FX.wrong(card);
         // bring it back later this round (max 3 tries, then it waits for the next round)
@@ -322,8 +322,8 @@
       round.first[it.id] = true;
       sessionCorrect++;
       st.levels[it.id] = nextLevel(it);
-      FX.correct(card);
-      Forest.earn(FX.combo);
+      FX.correct(card, true);
+      Forest.earn(FX.graded);
       paintBar(); save();
       setTimeout(ask, 700);
     }
@@ -504,6 +504,27 @@
     let track = App.pref("al-fc-track", "1") === "1";
     let backFirst = false;
     let know = [], learning = [];
+    // pick up where you left off (kept for this browser session, e.g. after a trip to Settings)
+    const PLACE_KEY = `quizki.fc.${id}`;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(PLACE_KEY) || "null");
+      const byId = new Map(items.map(it => [String(it.id), it]));
+      const map = ids => (ids || []).map(i => byId.get(String(i))).filter(Boolean);
+      if (saved && saved.track === track && saved.deck && saved.idx < saved.deck.length) {
+        const d2 = map(saved.deck);
+        if (d2.length === saved.deck.length) {
+          base = map(saved.base).length ? map(saved.base) : base; deck = d2; idx = saved.idx;
+          know = map(saved.know); learning = map(saved.learning); backFirst = !!saved.backFirst;
+        }
+      }
+    } catch (e) {}
+    const savePlace = () => {
+      try {
+        const ids = list => list.map(it => it.id);
+        if (idx >= deck.length) sessionStorage.removeItem(PLACE_KEY);
+        else sessionStorage.setItem(PLACE_KEY, JSON.stringify({ deck: ids(deck), base: ids(base), idx, know: ids(know), learning: ids(learning), track, backFirst }));
+      } catch (e) {}
+    };
 
     const top = studyTop(d, "Flashcards", `<button class="btn btn-sm" id="shuf" title="Show the cards in random order"></button>
       <button class="btn btn-sm" id="side" title="Show definition first">⇅ Flip sides</button>
@@ -604,7 +625,7 @@
       else if (!track && e.key === "ArrowLeft" && idx) { idx--; paint(-1); }
     });
     paint();
-    return flushActivity;
+    return () => { savePlace(); flushActivity(); };
   });
 
   /* ================================================================ SPACED REVIEW (Anki) */
@@ -677,7 +698,6 @@
         await api("POST", "api/undo");
         reviewed = Math.max(0, reviewed - 1);
         if (App.stats) App.stats.today = Math.max(0, App.stats.today - 1);
-        FX.reset();
         toast("Undid last answer");
         await load();
       } catch (e) { fail(e); } finally { busy = false; }
@@ -764,8 +784,8 @@
           if (a.t.id === t.id) {
             a.el.classList.remove("sel");
             a.el.classList.add("hit"); el.classList.add("hit");
-            FX.correct(el);
-            Forest.earn(FX.combo);
+            FX.correct(el, true);
+            Forest.earn(FX.graded);
             setTimeout(() => { a.el.classList.add("gone"); el.classList.add("gone"); }, 250);
             if (--left === 0) finish((performance.now() - t0) / 1000 + penalty);
           } else {

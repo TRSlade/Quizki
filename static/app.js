@@ -150,8 +150,22 @@ const App = (() => {
     keyHandler(e);
   });
 
+  // remember where you were, so Settings can send you back there
+  let curPath = null, prevPath = null;
+  const BACK_LABELS = [
+    [/^\/deck\/\d+\/learn$/, "Learn"], [/^\/deck\/\d+\/flashcards$/, "Flashcards"], [/^\/deck\/\d+\/match$/, "Match"],
+    [/^\/deck\/\d+\/review$/, "Spaced review"], [/^\/deck\/\d+\/add$/, "Add cards"], [/^\/deck\/\d+/, "your deck"],
+    [/^\/create$/, "Create"], [/^\/$/, "Home"],
+  ];
+  function backLink() {
+    const p = prevPath && prevPath !== "/settings" ? prevPath : "/";
+    const label = (BACK_LABELS.find(([re]) => re.test(p)) || [0, "where you were"])[1];
+    return `<a href="#${esc(p)}" class="muted back-link">← Back to ${label}</a>`;
+  }
+
   async function render() {
     const path = location.hash.replace(/^#/, "") || "/";
+    if (path !== curPath) { if (curPath && curPath !== "/settings") prevPath = curPath; curPath = path; }
     if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
     keyHandler = null;
     FX.reset();
@@ -681,7 +695,8 @@ const App = (() => {
     const s = await api("GET", "api/settings");
     const theme = pref("al-theme", "system");
     view.appendChild(h(`<div>
-      <h1>Settings</h1>
+      ${backLink()}
+      <h1 style="margin-top:8px">Settings</h1>
       <div class="settings-grid">
         <div class="panel"><h2>Look & feel</h2>
           <div class="opt-group">

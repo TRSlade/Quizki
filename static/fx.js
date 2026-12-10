@@ -6,8 +6,16 @@ const FX = (() => {
   const bannerEl = document.getElementById("banner");
   let parts = [];
   let running = false;
-  let combo = 0;
+  // The answer streak survives switching decks, visiting Home / Settings and even closing the app:
+  // only a wrong answer ends it. `best` is the best streak of the current study session.
+  const COMBO_KEY = "quizki.combo";
+  let combo = (() => { try { return Math.max(0, parseInt(localStorage.getItem(COMBO_KEY), 10) || 0); } catch (e) { return 0; } })();
   let best = 0;
+  // the part of the streak the app checked itself (Learn / Match): only this earns forest rewards,
+  // so tapping "Know it" in Flashcards can't farm trees
+  const GRADED_KEY = "quizki.gradedCombo";
+  let graded = (() => { try { return Math.max(0, parseInt(localStorage.getItem(GRADED_KEY), 10) || 0); } catch (e) { return 0; } })();
+  const saveCombo = () => { try { localStorage.setItem(COMBO_KEY, String(combo)); localStorage.setItem(GRADED_KEY, String(graded)); } catch (e) {} };
   let audio = null;
 
   const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch (e) { return d; } };
@@ -147,8 +155,10 @@ const FX = (() => {
   }
 
   /** Call when the learner gets something right. `el` = element to burst from. */
-  function correct(el) {
+  function correct(el, checked = false) {
     combo++;
+    if (checked) graded++;
+    saveCombo();
     best = Math.max(best, combo);
     const { x, y } = centerOf(el);
     const step = Math.min(combo, 12);
@@ -169,6 +179,8 @@ const FX = (() => {
   function wrong(el) {
     const lost = combo;
     combo = 0;
+    graded = 0;
+    saveCombo();
     tone([220, 174.6], .14, "sine", .1);
     if (el && animOn()) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
     if (lost >= 2) {
@@ -201,11 +213,13 @@ const FX = (() => {
     rewardTimer = setTimeout(() => rewardEl.classList.remove("show"), tier === "legendary" ? 5000 : 3600);
   }
 
-  function reset() { combo = 0; best = 0; comboEl.className = "combo"; }
+  /** New screen / study session: keep the streak (just redraw its pill), start a fresh session best. */
+  function reset() { best = 0; renderCombo(false); }
 
   return {
     burst, rain, correct, wrong, celebrate, reset, banner, tone, centerOf, reward,
     get combo() { return combo; },
+    get graded() { return graded; },
     get best() { return best; },
   };
 })();
