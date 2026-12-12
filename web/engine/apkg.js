@@ -115,7 +115,8 @@ const Apkg = (() => {
 
   /* ---------------------------------------------------------------- import */
   /** Merge a package into the collection. `E` is the engine (for helpers). */
-  async function importApkg(data, E, base) {
+  /** Merge an .apkg. opts.shared: a class deck, so take the cards but none of the exporter's scheduling / history. */
+  async function importApkg(data, E, base, opts = {}) {
     const col = Store.col;
     const pkg = await readPackage(data, base);
     const sameShape = (a, b) => a.type === b.type && a.flds.length === b.flds.length && a.tmpls.length === b.tmpls.length &&
@@ -148,7 +149,7 @@ const Apkg = (() => {
 
     // notes, matched by guid
     const byGuid = new Map([...col.notes.values()].map(n => [n.guid, n]));
-    const noteMap = new Map();
+    const noteMap = new Map(), noteIds = new Set();
     let added = 0, updated = 0, duplicate = 0;
     for (const n of pkg.notes) {
       const mid = ntMap.get(n.mid);
@@ -156,6 +157,7 @@ const Apkg = (() => {
       const flds = String(n.flds).split("\x1f");
       const tags = String(n.tags || "").trim().split(/\s+/).filter(Boolean);
       const mine = byGuid.get(n.guid);
+      if (mine) noteIds.add(mine.id);
       if (mine) {
         if (mine.mid === mid && n.mod > (mine.mod || 0)) { mine.flds = flds; mine.tags = tags; mine.mod = n.mod; Store.touch("notes", mine); updated++; }
         else duplicate++;
@@ -163,7 +165,7 @@ const Apkg = (() => {
       }
       const id = col.notes.has(n.id) ? Store.newId(col.notes) : n.id;
       Store.put("notes", { id, guid: n.guid, mid, mod: n.mod, tags, flds });
-      noteMap.set(n.id, id);
+      noteMap.set(n.id, id); noteIds.add(id);
       added++;
     }
 
@@ -178,10 +180,12 @@ const Apkg = (() => {
       const home = c.odid || c.did;
       let due = c.odid ? c.odue : c.due;
       let { type, queue } = c;
+      if (opts.shared) { type = 0; queue = 0; due = c.due; } // brand new for everyone
       if (queue === -2 || queue === -3) queue = type === 3 || type === 1 ? (due > 1e9 ? 1 : 3) : type; // unbury
       if (type === 2 || ((type === 1 || type === 3) && due < 1e9)) due += dayShift;
       const card = { id, nid, did: deckMap.get(home) ?? E.ensureDeck("Default", 1), ord: c.ord, type, queue, due,
         ivl: c.ivl, factor: c.factor, reps: c.reps, lapses: c.lapses, left: c.left, mod: Date.now() };
+      if (opts.shared) Object.assign(card, { ivl: 0, factor: 0, reps: 0, lapses: 0, left: 0 });
       if (type === 0) newOnes.push([c.due, card]);
       Store.put("cards", card);
       cardMap.set(c.id, id);
@@ -192,6 +196,7 @@ const Apkg = (() => {
     Store.putMeta("nextPos", pos);
 
     const haveRev = new Set(col.revlog.map(r => r.id));
+    if (opts.shared) { pkg.revlog = []; pkg.extra = {}; } // no one else's reviews, Learn progress, study days or forest
     for (const r of pkg.revlog) {
       const cid = cardMap.get(r.cid);
       if (cid == null || haveRev.has(r.id)) continue;
@@ -241,7 +246,10 @@ const Apkg = (() => {
     }
     if (batch.length) await Store.mediaPut(batch);
 
-    return { new: added, updated, duplicate };
+    // the decks this package's notes live in (for class decks: what to check before updating)
+    const decks = new Set();
+    for (const c of col.cards.values()) if (noteIds.has(c.nid)) { const d = col.decks.get(c.did); if (d) decks.add(d.name); }
+    return { new: added, updated, duplicate, decks: [...decks].sort() };
   }
 
   /* ---------------------------------------------------------------- export */

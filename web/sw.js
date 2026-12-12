@@ -120,12 +120,12 @@ async function route(req, path, url) {
     return { ok: true };
   }
   if (is("POST", /^import$/)) {
-    const f = (await req.formData()).get("file");
+    const fd = await req.formData(), f = fd.get("file");
     const name = (f && f.name || "").toLowerCase();
     if (!f) throw Engine.httpError(400, "Pick a file first.");
     if (name.endsWith(".colpkg")) throw Engine.httpError(400, "Whole-collection backups (.colpkg) can't be merged. In Anki, export decks as .apkg instead.");
     if (!name.endsWith(".apkg")) throw Engine.httpError(400, "Please choose an .apkg file exported from Anki.");
-    return Apkg.importApkg(await f.arrayBuffer(), Engine, BASE);
+    return Apkg.importApkg(await f.arrayBuffer(), Engine, BASE, { shared: fd.get("shared") === "1" });
   }
   if (is("GET", /^decks\/(\d+)\/export$/) || is("GET", /^export$/)) {
     const did = p[1] ? +p[1] : null;

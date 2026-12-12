@@ -6,7 +6,7 @@ name: Publish website
 on:
   push:
     branches: [main]
-    paths: ["static/**", "web/**", ".github/workflows/pages.yml"]
+    paths: ["static/**", "web/**", "shared/**", "quizki/shared.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

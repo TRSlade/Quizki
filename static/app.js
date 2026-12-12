@@ -130,7 +130,7 @@ const App = (() => {
     if (before === 0) {
       stats.streak += 1;
       setTimeout(() => wasBurning
-        ? FX.banner("🌧️ Rain!", "You put out the forest fire - check your forest on Home")
+        ? FX.banner("🌧️ Rain!", "You put out the fire - check your landscape on Home")
         : FX.banner(`🔥 Day ${stats.streak}!`, stats.streak === 1 ? "Streak started - a tree is planted 🌱" : "Streak extended - a new tree is planted 🌱"), 400);
     }
     if (before < stats.dailyGoal && stats.today >= stats.dailyGoal) {
@@ -250,6 +250,7 @@ const App = (() => {
         <h2 style="margin-bottom:12px">🌳 Your streak forest</h2>
         <div id="forest"></div>
       </div>
+      <div id="classDecks"></div>
       <div class="section">
         <div class="row" style="margin-bottom:14px">
           <h2 style="margin:0">Your decks</h2><span class="spacer"></span>
@@ -268,11 +269,104 @@ const App = (() => {
         <a class="btn btn-primary" href="#/create">Create a deck</a></div>`));
     }
     renderDeckTiles(grid, deckTree(decks));
+    classDecksPanel(view.querySelector("#classDecks"), decks);
     const hb = view.querySelector("#homeBackup");
     if (hb) hb.addEventListener("click", () => { toast("Preparing your backup... check your downloads"); setTimeout(() => hb.closest(".panel").remove(), 400); });
     view.querySelector("#importBtn").onclick = importDialog;
     view.querySelector("#quizletBtn").onclick = () => { openQuizletOnCreate = true; go("/create"); };
   });
+
+  /* ------------------------------------------------ class decks
+   * .apkg files in the Quizki repo's shared/ folder, published with the website. Anyone can add one with a tap;
+   * added decks update themselves when the file changes (new and edited cards come in, progress is kept). */
+  const CLASS_KEY = "quizki.classDecks";
+  const CLASS_REMOTE = "https://trslade.github.io/Quizki/shared/"; // used when this copy has no shared/ folder of its own (desktop app)
+  const classSubs = () => { try { return JSON.parse(localStorage.getItem(CLASS_KEY)) || {}; } catch { return {}; } };
+  const saveClassSubs = v => { try { localStorage.setItem(CLASS_KEY, JSON.stringify(v)); } catch {} };
+  function forgetClassDeck(topName) {
+    const s = classSubs();
+    for (const k of Object.keys(s)) if ((s[k].decks || []).includes(topName)) delete s[k];
+    saveClassSubs(s);
+  }
+  async function classIndex() {
+    for (const base of ["shared/", CLASS_REMOTE]) {
+      try {
+        const r = await fetch(base + "index.json", { cache: "no-store" });
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (Array.isArray(j.decks) && j.decks.length) return { base, list: j.decks };
+      } catch (e) { /* offline, or no shared folder here */ }
+    }
+    return { base: "", list: [] };
+  }
+  async function addClassDeck(base, d) {
+    const r = await fetch(base + encodeURIComponent(d.file), { cache: "no-store" });
+    if (!r.ok) throw new Error(`Couldn't download "${d.title}" (${r.status})`);
+    const fd = new FormData();
+    fd.append("file", new File([await r.blob()], d.file));
+    fd.append("shared", "1"); // cards only: nobody gets the exporter's scheduling or history
+    const res = await api("POST", "api/import", fd);
+    const s = classSubs();
+    s[d.file] = { version: d.version, title: d.title, decks: [...new Set((res.decks || []).map(n => n.split("::")[0]))] };
+    saveClassSubs(s);
+    return res;
+  }
+  const mb = n => `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB`;
+  let classUpdating = false;
+
+  async function classDecksPanel(el, decks) {
+    const { base, list } = await classIndex();
+    if (!list.length || !el.isConnected) return;
+    // a class deck whose decks were all deleted (e.g. in Anki) stops updating
+    const have = new Set(decks.map(d => d.name)), s = classSubs();
+    for (const [k, v] of Object.entries(s)) if (v.decks && v.decks.length && !v.decks.some(n => have.has(n))) delete s[k];
+    saveClassSubs(s);
+
+    const paint = () => {
+      const subs = classSubs();
+      el.innerHTML = `<div class="section">
+        <div class="row" style="margin-bottom:14px;gap:12px"><h2 style="margin:0">🎓 Class decks</h2>
+          <span class="muted" style="font-size:.9rem">Shared with the whole class. Add one and it keeps itself up to date.</span></div>
+        <div class="class-decks">${list.map((d, i) => {
+          const on = subs[d.file];
+          return `<div class="class-deck panel">
+            <div class="cd-main"><b>${esc(d.title)}</b>${d.description ? `<div class="muted">${esc(d.description)}</div>` : ""}<small class="muted">${mb(d.size)}</small></div>
+            ${on ? `<div class="cd-on"><span class="badge ok">✓ Added · auto-updates</span><button class="btn btn-ghost btn-sm" data-stop="${i}" title="Keep the cards, but stop pulling in changes">Stop updates</button></div>`
+              : `<button class="btn btn-sm btn-primary" data-add="${i}">+ Add</button>`}</div>`;
+        }).join("")}</div></div>`;
+      el.querySelectorAll("[data-add]").forEach(b => (b.onclick = async () => {
+        const d = list[+b.dataset.add];
+        b.disabled = true; b.textContent = "Adding…";
+        try {
+          await addClassDeck(base, d);
+          toast(`Added "${d.title}"`);
+          FX.burst(innerWidth / 2, innerHeight / 3, 60);
+          reloadNotetypeCss(); render();
+        } catch (e) { b.disabled = false; b.textContent = "+ Add"; fail(e); }
+      }));
+      el.querySelectorAll("[data-stop]").forEach(b => (b.onclick = () => {
+        const subs = classSubs(); delete subs[list[+b.dataset.stop].file]; saveClassSubs(subs);
+        toast("Updates stopped. Your cards stay."); paint();
+      }));
+    };
+    paint();
+
+    // you changed a class deck: bring the new version into everyone's collection (once at a time)
+    const stale = list.filter(d => s[d.file] && s[d.file].version !== d.version);
+    if (!stale.length || classUpdating) return;
+    classUpdating = true;
+    let changed = 0;
+    try {
+      for (const d of stale) {
+        try {
+          const r = await addClassDeck(base, d);
+          changed++;
+          toast(`📚 "${d.title}" was updated${r.new ? ` · ${plural(r.new, "new card")}` : ""}${r.updated ? ` · ${r.updated} edited` : ""}`);
+        } catch (e) { console.warn("class deck update failed", e); }
+      }
+    } finally { classUpdating = false; }
+    if (changed && location.hash.replace(/^#/, "") in { "": 1, "/": 1 }) { reloadNotetypeCss(); render(); }
+  }
 
   /* ------------------------------------------------ deck tiles (folders for subdecks) */
   // Anki subdecks ("Parent::Child") become folder tiles: tap to drop down the categories inside.
@@ -300,7 +394,8 @@ const App = (() => {
       const dueN = d.new + d.learn + d.review;
       const mpct = d.total ? Math.round(100 * d.mastered / d.total) : 0;
       const kids = d.children.length;
-      const body = `
+      const trash = `<button type="button" class="deck-trash" data-trash title="Delete ${esc(d.short)}" aria-label="Delete ${esc(d.short)}">🗑️</button>`;
+      const body = `${trash}
         ${d.crumb ? `<div class="parent">${esc(d.crumb)}</div>` : ""}
         <h3>${kids ? "📁 " : ""}${esc(d.short)}</h3>
         <div class="badges">
@@ -311,13 +406,25 @@ const App = (() => {
         <span class="spacer"></span>
         <div><div class="progress-label"><span>Learn mastery</span><span>${mpct}%</span></div>
         <div class="meter"><span class="m-good" style="width:${mpct}%"></span></div></div>`;
-      if (!kids) { grid.appendChild(h(`<a class="deck-card" href="#/deck/${d.id}">${body}</a>`)); continue; }
+      const hookTrash = tile => tile.querySelector("[data-trash]").addEventListener("click", async e => {
+        e.preventDefault(); e.stopPropagation();
+        const total = d.total;
+        const what = kids ? `This deletes the deck, its ${countLeaves(d)} ${countLeaves(d) === 1 ? "category" : "categories"} and all ${plural(total, "card")} in them.` : `This deletes the deck and all ${plural(total, "card")} in it.`;
+        if (!(await confirmBox(`Delete "${d.short}"?`, `${what} This can't be undone.`))) return;
+        try {
+          await api("DELETE", `api/decks/${d.id}`);
+          if (!d.name.includes("::")) forgetClassDeck(d.name); // a deleted class deck stops updating (add it again any time)
+          toast("Deck deleted"); render();
+        } catch (err) { fail(err); }
+      });
+      if (!kids) { const tile = h(`<a class="deck-card" href="#/deck/${d.id}">${body}</a>`); hookTrash(tile); grid.appendChild(tile); continue; }
 
       const key = String(d.id);
       const tile = h(`<div class="deck-card folder" role="button" tabindex="0" aria-expanded="false">${body}
         <div class="folder-foot"><span class="folder-toggle">Show categories <span class="chev">▾</span></span>
           <a class="btn btn-sm btn-primary" href="#/deck/${d.id}" title="Study every card in ${esc(d.short)}">Study all</a></div></div>`);
       const drawer = h(`<div class="subdecks"><div class="decks"></div></div>`);
+      hookTrash(tile);
       renderDeckTiles(drawer.firstElementChild, d.children);
       const set = open => {
         tile.classList.toggle("open", open); drawer.classList.toggle("open", open);
@@ -325,7 +432,7 @@ const App = (() => {
         tile.querySelector(".folder-toggle").firstChild.textContent = open ? "Hide categories " : "Show categories ";
         open ? openFolders.add(key) : openFolders.delete(key); saveOpen();
       };
-      const toggle = e => { if (e.target.closest("a")) return; set(!tile.classList.contains("open")); };
+      const toggle = e => { if (e.target.closest("a,[data-trash]")) return; set(!tile.classList.contains("open")); };
       tile.addEventListener("click", toggle);
       tile.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
       grid.append(tile, drawer);

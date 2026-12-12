@@ -322,20 +322,25 @@
       round.asked[it.id] = (round.asked[it.id] || 0) + 1;
       const type = questionType(it);
       const missedBefore = round.first[it.id] === false;
+      // now and then, a multiple-choice turn becomes "select all the <topic>", built from the cards' tags / subdecks
+      const group = type === "mc" && st.opts.multi !== "off" && Math.random() < GROUP_CHANCE ? groupQuestion(it) : null;
       stage.innerHTML = "";
       const card = h(`<div class="q-card">
         <div class="q-left">
-          <div class="q-label"><span>${st.opts.dir === "front" ? "Term" : "Definition"}</span>
+          <div class="q-label"><span>${group ? "Group question" : st.opts.dir === "front" ? "Term" : "Definition"}</span>
             ${missedBefore ? `<span style="color:var(--hard)">Let's try that again</span>` : lvl(it) === 1 ? `<span style="color:var(--warn)">● Familiar</span>` : ""}</div>
-          <div class="q-prompt card-content ${nt(it.mid)}">${promptOf(it)}</div>
+          ${group ? `<div class="q-prompt group-q"><div class="muted">Select all the…</div><div class="group-topic">${esc(group.topic)}</div>
+            ${group.context ? `<div class="group-ctx">📍 ${esc(group.context)}</div>` : ""}</div>`
+            : `<div class="q-prompt card-content ${nt(it.mid)}">${promptOf(it)}</div>`}
         </div>
         <div class="q-right">
           <div class="q-body"></div>
           <div class="feedback"></div>
         </div></div>`);
       stage.appendChild(card);
-      const multi = type === "mc" && st.opts.multi !== "off" && multiQuestion(it);
-      if (multi) askMulti(it, card, multi);
+      const multi = !group && type === "mc" && st.opts.multi !== "off" && multiQuestion(it);
+      if (group) askMulti(it, card, group.opts, true);
+      else if (multi) askMulti(it, card, multi);
       else (type === "mc" ? askMC : askWritten)(it, card);
       // choices stay below the image; image shrinks so nothing needs scrolling; click to zoom
       Media.fit(card, { bottom: ".feedback" });
@@ -461,9 +466,88 @@
       return shuffle([...right.map(text => ({ text, ok: true })), ...wrong.map(c => ({ text: c.text, ok: false }))]);
     }
 
-    function askMulti(it, card, opts) {
+    /* ---- group questions: "Select all the muscles · Thorax". Cards that share a tag (or subdeck) form a topic;
+     * the right options are some of its cards' answers, the wrong ones come from the same region / subdeck but
+     * another topic. Labels that are also subdeck names (Thorax, Practical...) only ever narrow the pool, so the
+     * topic is the thing that's not just "where it is". Only the card being asked moves up or down in Learn. */
+    const GROUP_CHANCE = 0.3;
+    const pretty = s => cap(String(s).replace(/_/g, " ").replace(/\s+/g, " ").trim().toLowerCase());
+    const groupInfo = (() => {
+      const deckSegs = new Set();
+      for (const it of items) for (const seg of String(it.deck || "").split("::")) if (seg) deckSegs.add(normalize(seg));
+      const labels = new Map(), byKey = new Map();
+      const add = (it, raw) => {
+        const label = pretty(raw), key = normalize(label);
+        if (!key) return;
+        let g = byKey.get(key);
+        if (!g) byKey.set(key, (g = { key, label, structural: deckSegs.has(key), ids: new Set() }));
+        g.ids.add(it.id); labels.get(it.id).add(g);
+      };
+      for (const it of items) {
+        labels.set(it.id, new Set());
+        // "LabTopic::Muscles" -> Muscles; "Anatomy::Bones::Forearm" -> Bones, Forearm (the first part is just a namespace)
+        for (const t of it.tags || []) { const segs = t.split("::"); for (const seg of segs.length > 1 ? segs.slice(1) : segs) add(it, seg); }
+        for (const seg of String(it.deck || "").split("::")) if (seg) add(it, seg);
+      }
+      return { labels };
+    })();
+    const shortName = o => { const t = answerText(o).trim(); return t && t.length <= 60 && !/<img/i.test(answerOf(o)) ? t : null; };
+
+    function groupQuestion(it) {
+      const anchor = shortName(it);
+      if (!anchor) return null;
+      const mine = [...groupInfo.labels.get(it.id)].filter(g => g.ids.size < items.length && g.ids.size >= 2);
+      for (const T of shuffle(mine.filter(g => !g.structural))) {
+        // every way this topic's answers are named anywhere, so none of them is offered as a wrong option
+        const topicNames = items.filter(o => T.ids.has(o.id)).map(shortName).filter(Boolean);
+        const topicNorm = new Set(topicNames.map(normalize));
+        // tags aren't perfect: a "pulmonary vein" tagged as viscera is still a vein. So when most of the topic's
+        // answers end in the same word (vein, artery, nerve, muscle...), nothing ending in that word is offered as wrong.
+        const kindOf = n => normalize(n.replace(/\([^)]*\)/g, " ")).split(" ").filter(Boolean).pop() || "";
+        const kinds = new Map();
+        for (const n of topicNames) { const k = kindOf(n); if (k.length > 2) kinds.set(k, (kinds.get(k) || 0) + 1); }
+        const topicKind = k => (kinds.get(k) || 0) >= Math.max(2, topicNames.length * 0.2);
+        // narrowest region / subdeck first (Thorax before Practical), then the whole deck
+        const contexts = mine.filter(g => g !== T).sort((a, b) => a.ids.size - b.ids.size);
+        for (const C of [...contexts, null]) {
+          const pool = C ? items.filter(o => C.ids.has(o.id)) : items;
+          const seen = new Set([normalize(anchor)]), right = [], wrong = [];
+          for (const o of shuffle(pool)) {
+            const n = shortName(o);
+            if (!n || seen.has(normalize(n))) continue;
+            seen.add(normalize(n));
+            if (T.ids.has(o.id)) { if (!sameAnswer(n, anchor)) right.push(n); }
+            else if (!topicNorm.has(normalize(n)) && !topicKind(kindOf(n)) && !topicNames.some(tn => sameAnswer(n, tn))) wrong.push({ o, n });
+          }
+          if (wrong.length < 2) continue;
+          // 1-4 right answers (usually 2-3), the rest wrong: 5-6 options in all
+          const maxRight = Math.min(4, 1 + right.length);
+          const k = Math.max(Math.min(2, maxRight), 1 + Math.floor(Math.random() * maxRight));
+          const picksRight = [anchor, ...right.slice(0, k - 1)];
+          let cands = wrong;
+          if (st.opts.choices !== "random") {
+            const me = feat(it);
+            cands = wrong.map(w => ({ ...w, s: similarity(me, feat(w.o)) })).sort((a, b) => b.s - a.s).slice(0, 12);
+            cands = shuffle(cands);
+          }
+          const picksWrong = [];
+          for (const w of cands) {
+            if (picksWrong.length >= Math.max(2, 6 - k)) break;
+            if (![...picksRight, ...picksWrong].some(x => sameAnswer(x, w.n))) picksWrong.push(w.n);
+          }
+          if (picksWrong.length < 2) continue;
+          return {
+            topic: T.label, context: C ? C.label : "",
+            opts: shuffle([...picksRight.map(t => ({ text: cap(t), ok: true })), ...picksWrong.map(t => ({ text: cap(t), ok: false }))]),
+          };
+        }
+      }
+      return null;
+    }
+
+    function askMulti(it, card, opts, isGroup = false) {
       const body = card.querySelector(".q-body");
-      body.innerHTML = `<div class="q-label">Select all that apply</div><div class="choices"></div>
+      body.innerHTML = `<div class="q-label">Select all that apply${isGroup ? " (it can be just one)" : ""}</div><div class="choices"></div>
         <div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px"><button class="btn btn-ghost btn-sm" data-dk>Don't know?</button>
         <button class="btn btn-primary" data-check disabled>Check <span class="kbd" style="color:#fff;border-color:#fff8">Enter</span></button></div>`;
       const grid = body.querySelector(".choices");
@@ -620,9 +704,10 @@
         any word order, and plurals / "the" / "of" don't matter, but it still has to name the same structure (left ≠ right, superior ≠ inferior).</small></div>
       <div class="opt-group"><b>Wrong answer choices</b><div class="seg" data-k="choices">
         <button data-v="smart">Look-alikes (harder)</button><button data-v="random">Random (easier)</button></div></div>
-      <div class="opt-group"><b>"Select all that apply" for answers that are lists</b><div class="seg" data-k="multi">
+      <div class="opt-group"><b>"Select all that apply" questions</b><div class="seg" data-k="multi">
         <button data-v="on">On</button><button data-v="off">Off</button></div>
-        <small class="muted">Cards whose answer has several parts (bullets, one per line, or "a; b" / "a, b, and c") become check-all-that-apply questions.</small></div>
+        <small class="muted">Cards whose answer has several parts (bullets, one per line, or "a; b" / "a, b, and c") become check-all-that-apply questions.
+        Decks with tags or subdecks also get group questions now and then, like "Select all the muscles · Thorax".</small></div>
       <div class="opt-group"><b>Cards per round</b><div class="seg" data-k="roundSize">
         <button data-v="5">5</button><button data-v="7">7</button><button data-v="10">10</button><button data-v="15">15</button><button data-v="20">20</button></div></div>
       <div class="actions"><button class="btn btn-danger" id="reset">Reset progress</button><span class="spacer"></span><button class="btn btn-primary" data-close="ok">Done</button></div>`,

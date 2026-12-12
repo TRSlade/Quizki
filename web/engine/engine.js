@@ -237,7 +237,9 @@ const Engine = (() => {
     for (const c of col.cards.values()) {
       if (!ids.has(c.did)) continue;
       const r = rendered(c);
-      out.push({ id: c.id, front: r.question, back: r.back, frontText: Render.plain(r.question), backText: Render.plain(r.back), mid: r.mid });
+      const note = col.notes.get(c.nid), deck = col.decks.get(c.did);
+      out.push({ id: c.id, front: r.question, back: r.back, frontText: Render.plain(r.question), backText: Render.plain(r.back), mid: r.mid,
+        tags: note ? note.tags.slice() : [], deck: deck ? deck.name : "" }); // tags / subdeck: for "select all the ..." group questions
       if (out.length >= 2500) break;
     }
     return out;

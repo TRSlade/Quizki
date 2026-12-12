@@ -127,8 +127,14 @@ label.check input { width: 18px; height: 18px; accent-color: var(--primary); }
 .deck-card {
   display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--radius); background: var(--surface);
   box-shadow: var(--shadow); color: var(--text); border-bottom: 4px solid transparent; transition: border-color .15s, transform .15s;
-  min-height: 150px;
+  min-height: 150px; position: relative;
 }
+.deck-card h3 { padding-right: 30px; }
+.deck-trash { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent;
+  font-size: 1rem; line-height: 1; cursor: pointer; opacity: .35; transition: opacity .15s, background .15s; }
+.deck-card:hover .deck-trash, .deck-trash:focus-visible { opacity: .85; }
+.deck-trash:hover { opacity: 1; background: var(--bad-soft); }
+@media (hover: none) { .deck-trash { opacity: .7; } }
 .deck-card:hover { border-bottom-color: var(--primary); transform: translateY(-2px); }
 .deck-card h3 { font-size: 1.1rem; margin: 0; word-break: break-word; }
 .deck-card .parent { font-size: .8rem; color: var(--muted); }
@@ -403,7 +409,6 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 .forest { border-radius: 12px; overflow: hidden; line-height: 0; background: #86c06c; }
 .forest-svg { width: 100%; height: auto; min-height: 170px; display: block; }
 .forest-cap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; font-size: .95rem; }
-.forest-svg .tree { transform-box: fill-box; }
 .forest-svg .sprout { animation: sprout 1.4s cubic-bezier(.2, 1.4, .4, 1) both; transform-origin: bottom center; transform-box: fill-box; }
 @keyframes sprout { from { transform: scale(0); } }
 .forest-svg .flames { transform-box: fill-box; transform-origin: bottom center; animation: flicker-flame .35s infinite alternate; }
@@ -490,3 +495,27 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
   .choices { gap: 8px; }
   .choice { min-height: 48px; padding: 10px 14px; }
 }
+
+/* streak landscapes: tabs for completed ones */
+.land-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.land-tab { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 99px; padding: 4px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
+.land-tab:hover { border-color: var(--primary); }
+.land-tab.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.forest.biome-savannah { background: #c4a24e; }
+.forest.biome-desert { background: #e2ba76; }
+.forest.biome-beach { background: #e8ce94; }
+.forest-svg .waves { animation: waves 3s ease-in-out infinite alternate; }
+@keyframes waves { to { translate: 14px 0; } }
+
+/* Learn: "select all the ..." group questions */
+.q-prompt.group-q { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.group-q .muted { font-size: 1rem; }
+.group-q .group-topic { font-size: 1.9rem; font-weight: 700; line-height: 1.2; }
+.group-q .group-ctx { align-self: flex-start; font-size: .95rem; padding: 3px 10px; border-radius: 99px; background: var(--primary-soft); color: var(--text); }
+
+/* class decks (shared/ folder) */
+.class-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.class-deck { display: flex; align-items: center; gap: 12px; padding: 16px 18px; }
+.class-deck .cd-main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.class-deck .cd-main b { word-break: break-word; }
+.class-deck .cd-on { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }

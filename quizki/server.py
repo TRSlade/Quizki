@@ -11,6 +11,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from .core import Engine, load_settings, save_settings
+from .shared import SHARED, build_index
 
 # In a packaged app (PyInstaller) bundled files live under sys._MEIPASS.
 STATIC = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "static"
@@ -37,6 +38,19 @@ def on_error(e):
 @app.get("/")
 def index():
     return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/shared/index.json")
+def shared_index():
+    # class decks from this checkout's shared/ folder (the app falls back to the website's when there are none)
+    resp = jsonify(build_index())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/shared/<path:name>")
+def shared_file(name):
+    return send_from_directory(SHARED, name)
 
 
 @app.get("/static/<path:name>")
@@ -211,7 +225,8 @@ def import_apkg():
     tmp = Path(tempfile.mkdtemp()) / ("import" + suffix)
     f.save(tmp)
     try:
-        return jsonify(engine.import_apkg(str(tmp)))
+        # a class deck brings only the cards, never the scheduling / history of whoever exported it
+        return jsonify(engine.import_apkg(str(tmp), shared=request.form.get("shared") == "1"))
     finally:
         tmp.unlink(missing_ok=True)
 

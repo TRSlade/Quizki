@@ -433,6 +433,9 @@ class Engine:
                     "frontText": plain(r["question"]),
                     "backText": plain(r["back"]),
                     "mid": r["mid"],
+                    # tags / subdeck: for "select all the ..." group questions in Learn
+                    "tags": list(card.note().tags),
+                    "deck": col.decks.name(card.did),
                 })
             return items
 
@@ -548,15 +551,22 @@ class Engine:
             }
 
     # -- import / export
-    def import_apkg(self, path: str) -> dict:
+    def import_apkg(self, path: str, shared: bool = False) -> dict:
+        """Merge an .apkg. `shared`: a class deck, so take the cards but none of the exporter's scheduling."""
         with self.lock:
             req = ImportAnkiPackageRequest(
                 package_path=path,
-                options=ImportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, merge_notetypes=True),
+                options=ImportAnkiPackageOptions(with_scheduling=not shared, with_deck_configs=not shared, merge_notetypes=True),
             )
             out = self.col.import_anki_package(req)
             log = out.log
-            return {"new": len(log.new), "updated": len(log.updated), "duplicate": len(log.duplicate)}
+            nids = [n.id.nid for n in list(log.new) + list(log.updated) + list(log.duplicate)]
+            decks: set[str] = set()
+            for i in range(0, len(nids), 500):
+                chunk = nids[i:i + 500]
+                for did in self.col.db.list(f"select distinct did from cards where nid in ({','.join('?' * len(chunk))})", *chunk):
+                    decks.add(self.col.decks.name(did))
+            return {"new": len(log.new), "updated": len(log.updated), "duplicate": len(log.duplicate), "decks": sorted(decks)}
 
     def export_apkg(self, did: int, path: str, scheduling: bool = True) -> None:
         with self.lock:

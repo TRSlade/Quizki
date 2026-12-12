@@ -11,11 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 OUT = ROOT / "site"
+sys.path.insert(0, str(ROOT))
+from quizki.shared import SHARED, build_index  # noqa: E402  (standard library only)
 
 HEAD_EXTRA = """  <meta name="description" content="Quizki: free flashcards with a Quizlet-style Learn mode, spaced review and streaks. Works with Anki decks.">
   <meta name="theme-color" content="#4255ff">
@@ -75,7 +78,14 @@ def main() -> None:
     sw = (WEB / "sw.js").read_text("utf-8")
     sw = sw.replace('"__VERSION__"', json.dumps(version)).replace("__SHELL__", json.dumps(shell))
     (OUT / "sw.js").write_text(sw, "utf-8")
-    print(f"site/ built: {len(files)} files, version {version}")
+
+    # class decks: copied after the offline file list, so they're downloaded only by people who add them
+    index = build_index(SHARED)
+    (OUT / "shared").mkdir()
+    for d in index["decks"]:
+        shutil.copy(SHARED / d["file"], OUT / "shared" / d["file"])
+    (OUT / "shared" / "index.json").write_text(json.dumps(index, indent=1), "utf-8")
+    print(f"site/ built: {len(files)} files, version {version}, {len(index['decks'])} class deck(s)")
 
 
 if __name__ == "__main__":
