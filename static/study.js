@@ -28,7 +28,7 @@
   addEventListener("beforeunload", flushActivity);
 
   /* ================================================================ LEARN */
-  const DEFAULT_OPTS = { types: "mixed", dir: "front", roundSize: 7, choices: "smart", grading: "relaxed" };
+  const DEFAULT_OPTS = { types: "mixed", dir: "front", roundSize: 7, choices: "smart", grading: "relaxed", multi: "on" };
 
   function normalize(s) {
     return s.toLowerCase().replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"')
@@ -147,6 +147,49 @@
     if (grade(x, y) !== "wrong" || grade(y, x) !== "wrong") return true;
     const vx = answerVariants(x), vy = answerVariants(y);
     return vx.some(a => vy.some(b => sameWords(a, b)));
+  }
+
+  /* ---- "select all that apply": split an answer that is really a list into its parts */
+  const partsCache = new Map();
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1); // same casing for every choice, so none stands out
+  const BULLET = /^\s*(?:[-–—•*·▪◦●○]|\d{1,2}[.)]|[a-z][.)])\s+/i;
+  function okParts(parts) {
+    parts = parts.map(p => p.replace(BULLET, "").replace(/\s+/g, " ").replace(/[.;,]+$/, "").trim()).filter(Boolean).map(cap);
+    if (parts.length >= 2 && /:$/.test(parts[0])) parts = parts.slice(1); // "Branches:" heading line
+    if (parts.length < 2 || parts.length > 6) return null;
+    // every part must be a short name, not a sentence or a "(C5-T1)" style note on the line above
+    if (parts.some(p => p.length > 60 || p.split(" ").length > 8 || /^\(.*\)$/.test(p) || /:$/.test(p))) return null;
+    if (new Set(parts.map(normalize)).size !== parts.length) return null;
+    return parts;
+  }
+  /** The separate answers in a card's answer (2-6 of them), or null if it's one answer. */
+  function answerParts(html) {
+    if (!html || /<(img|table)/i.test(html)) return null;
+    if (partsCache.has(html)) return partsCache.get(html);
+    let out = null;
+    try {
+      const root = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html").body.firstChild;
+      const lis = root.querySelectorAll("li");
+      if (lis.length >= 2) out = okParts([...lis].map(li => li.textContent));
+      else {
+        root.querySelectorAll("br").forEach(b => b.replaceWith("\n"));
+        root.querySelectorAll("div,p").forEach(b => b.append("\n"));
+        const lines = root.textContent.split(/\n+/).map(s => s.trim()).filter(Boolean);
+        if (lines.length >= 2) out = okParts(lines);
+        else if (lines.length === 1) {
+          const t = lines[0];
+          const semi = t.split(/\s*;\s*/);
+          if (semi.length >= 2) out = okParts(semi);
+          else {
+            // "Radius, ulna, and humerus": needs 3+ items so "Femur, head" isn't split
+            const commas = t.split(/\s*,\s*(?:(?:and|or|&)\s+)?/);
+            if (commas.length >= 3 && commas.every(p => p.split(" ").length <= 4)) out = okParts(commas);
+          }
+        }
+      }
+    } catch (e) { out = null; }
+    partsCache.set(html, out);
+    return out;
   }
 
   route("/deck/:id/learn", async ({ id }) => {
@@ -291,7 +334,9 @@
           <div class="feedback"></div>
         </div></div>`);
       stage.appendChild(card);
-      (type === "mc" ? askMC : askWritten)(it, card);
+      const multi = type === "mc" && st.opts.multi !== "off" && multiQuestion(it);
+      if (multi) askMulti(it, card, multi);
+      else (type === "mc" ? askMC : askWritten)(it, card);
       // choices stay below the image; image shrinks so nothing needs scrolling; click to zoom
       Media.fit(card, { bottom: ".feedback" });
     }
@@ -370,6 +415,106 @@
       body.querySelector("[data-dk]").onclick = () => pick(null, null);
       onKey(e => {
         if (done) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const n = fb.querySelector("[data-next]"); n && n.click(); } return; }
+        const n = parseInt(e.key, 10);
+        if (n >= 1 && n <= btns.length) { e.preventDefault(); btns[n - 1].click(); }
+      });
+    }
+
+    /* ---- select all that apply: the card's own parts plus look-alike parts from other cards */
+    function multiQuestion(it) {
+      const right = answerParts(answerOf(it));
+      if (!right) return null;
+      const wantWrong = Math.max(2, Math.min(3, 8 - right.length));
+      const me = feat(it), seen = new Set(right.map(normalize)), cands = [];
+      for (const o of items) {
+        if (o.id === it.id) continue;
+        const html = answerOf(o);
+        if (/<img/i.test(html)) continue;
+        const theirs = answerParts(html) || (answerText(o).length <= 60 ? [answerText(o)] : []);
+        const promptSim = jaccard(me.prompt, feat(o).prompt);
+        for (const p of theirs) {
+          const n = normalize(p);
+          if (!n || seen.has(n)) continue;
+          // never offer one of the right answers in disguise
+          if (right.some(r => sameAnswer(p, r))) continue;
+          seen.add(n);
+          const tri = trigrams(p), w = words(p);
+          const look = Math.max(...right.map(r => 0.6 * jaccard(tri, trigrams(r)) + 0.4 * jaccard(w, words(r))));
+          cands.push({ text: cap(p.trim()), s: 0.6 * look + 0.4 * promptSim });
+        }
+      }
+      const clashes = (c, out) => out.some(x => sameAnswer(c.text, x.text));
+      const wrong = [];
+      if (st.opts.choices === "random") {
+        for (const c of shuffle(cands)) { if (wrong.length >= wantWrong) break; if (!clashes(c, wrong)) wrong.push(c); }
+      } else {
+        const pool = cands.sort((a, b) => b.s - a.s).slice(0, Math.max(wantWrong * 4, 12));
+        while (wrong.length < wantWrong && pool.length) {
+          const total = pool.reduce((t, p) => t + p.s ** 3 + 0.001, 0);
+          let r = Math.random() * total, i = 0;
+          while (i < pool.length - 1 && (r -= pool[i].s ** 3 + 0.001) > 0) i++;
+          const c = pool.splice(i, 1)[0];
+          if (!clashes(c, wrong)) wrong.push(c);
+        }
+      }
+      if (wrong.length < 2) return null; // not enough other answers to make it a real question
+      return shuffle([...right.map(text => ({ text, ok: true })), ...wrong.map(c => ({ text: c.text, ok: false }))]);
+    }
+
+    function askMulti(it, card, opts) {
+      const body = card.querySelector(".q-body");
+      body.innerHTML = `<div class="q-label">Select all that apply</div><div class="choices"></div>
+        <div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px"><button class="btn btn-ghost btn-sm" data-dk>Don't know?</button>
+        <button class="btn btn-primary" data-check disabled>Check <span class="kbd" style="color:#fff;border-color:#fff8">Enter</span></button></div>`;
+      const grid = body.querySelector(".choices");
+      const checkBtn = body.querySelector("[data-check]");
+      const picked = new Set();
+      const btns = opts.map((o, i) => {
+        const b = h(`<button class="choice multi" role="checkbox" aria-checked="false"><span class="num">${i + 1}</span><span class="box"></span><span>${esc(o.text)}</span></button>`);
+        b.onclick = () => {
+          if (done) return;
+          picked.has(i) ? picked.delete(i) : picked.add(i);
+          b.classList.toggle("picked", picked.has(i));
+          b.setAttribute("aria-checked", picked.has(i));
+          checkBtn.disabled = !picked.size;
+        };
+        grid.appendChild(b);
+        return b;
+      });
+      let done = false;
+      const fb = card.querySelector(".feedback");
+      function check(giveUp = false) {
+        if (done || (!giveUp && !picked.size)) return;
+        done = true;
+        btns.forEach(x => (x.disabled = true));
+        body.querySelectorAll("[data-dk],[data-check]").forEach(x => x.remove());
+        const total = opts.filter(o => o.ok).length;
+        let hits = 0, extra = 0;
+        opts.forEach((o, i) => {
+          const b = btns[i], on = picked.has(i);
+          if (o.ok && on) { hits++; b.classList.add("correct"); }
+          else if (o.ok) b.classList.add("missed");
+          else if (on) { extra++; b.classList.add("wrong"); }
+          else b.classList.add("dim");
+        });
+        const ok = !giveUp && hits === total && !extra;
+        if (ok) {
+          fb.className = "feedback good"; fb.textContent = `✓ All ${total} - ${["nice work!", "you got them all!", "perfect!", "great job!"][(Math.random() * 4) | 0]}`;
+          result(it, true, card, card);
+          setTimeout(ask, 1100);
+        } else {
+          fb.className = "feedback bad";
+          fb.textContent = giveUp ? `No worries - the ${total} green ones are the answer. It'll come back.`
+            : `✗ ${hits} of ${total} right${extra ? `, plus ${extra} that ${extra === 1 ? "doesn't" : "don't"} belong` : ""}. The green ones are the full answer.`;
+          result(it, false, card);
+          continueBtn(fb);
+        }
+      }
+      checkBtn.onclick = () => check();
+      body.querySelector("[data-dk]").onclick = () => check(true);
+      onKey(e => {
+        if (done) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const n = fb.querySelector("[data-next]"); n && n.click(); } return; }
+        if (e.key === "Enter") { e.preventDefault(); check(); return; }
         const n = parseInt(e.key, 10);
         if (n >= 1 && n <= btns.length) { e.preventDefault(); btns[n - 1].click(); }
       });
@@ -475,6 +620,9 @@
         any word order, and plurals / "the" / "of" don't matter, but it still has to name the same structure (left ≠ right, superior ≠ inferior).</small></div>
       <div class="opt-group"><b>Wrong answer choices</b><div class="seg" data-k="choices">
         <button data-v="smart">Look-alikes (harder)</button><button data-v="random">Random (easier)</button></div></div>
+      <div class="opt-group"><b>"Select all that apply" for answers that are lists</b><div class="seg" data-k="multi">
+        <button data-v="on">On</button><button data-v="off">Off</button></div>
+        <small class="muted">Cards whose answer has several parts (bullets, one per line, or "a; b" / "a, b, and c") become check-all-that-apply questions.</small></div>
       <div class="opt-group"><b>Cards per round</b><div class="seg" data-k="roundSize">
         <button data-v="5">5</button><button data-v="7">7</button><button data-v="10">10</button><button data-v="15">15</button><button data-v="20">20</button></div></div>
       <div class="actions"><button class="btn btn-danger" id="reset">Reset progress</button><span class="spacer"></span><button class="btn btn-primary" data-close="ok">Done</button></div>`,

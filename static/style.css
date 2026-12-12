@@ -259,6 +259,14 @@ label.check input { width: 18px; height: 18px; accent-color: var(--primary); }
 .choice.correct { border-color: var(--good); background: var(--good-soft); animation: pop .35s; }
 .choice.wrong { border-color: var(--bad); background: var(--bad-soft); }
 .choice.dim { opacity: .45; }
+.choice.multi .box { flex: none; width: 20px; height: 20px; border-radius: 5px; border: 2px solid var(--border); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 900; color: #fff; }
+.choice.multi.picked { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+.choice.multi.picked .box { background: var(--primary); border-color: var(--primary); }
+.choice.multi.picked .box::after, .choice.multi.correct .box::after { content: "✓"; }
+.choice.multi.correct .box { background: var(--good); border-color: var(--good); }
+.choice.multi.wrong .box { background: var(--bad); border-color: var(--bad); }
+.choice.multi.wrong .box::after { content: "✗"; }
+.choice.missed { border: 2px dashed var(--good); background: var(--good-soft); }
 .choice img { max-height: 110px; }
 @keyframes pop { 50% { transform: scale(1.04); } }
 .feedback { margin-top: 18px; font-weight: 700; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 42px; }
@@ -320,10 +328,9 @@ label.check input { width: 18px; height: 18px; accent-color: var(--primary); }
 .combo.bump { animation: bump .35s; }
 .combo.t2 { background: linear-gradient(135deg, #ff4d6d, #c026d3); }
 .combo.t3 { background: linear-gradient(135deg, #7c3aed, #2563eb, #06b6d4); }
-.combo.t4 { background: linear-gradient(90deg, #ff4d6d, #ff9f1c, #ffcd1f, #18ae79, #4255ff, #c026d3); background-size: 300% 100%; animation: rainbow 2s linear infinite; }
+.combo.t4 { background: linear-gradient(135deg, #f5b400, #e8590c); box-shadow: 0 0 0 2px #ffe08a, 0 6px 20px rgba(232, 89, 12, .45); text-shadow: 0 1px 2px #0004; }
 .combo.broken { background: var(--muted); opacity: 0; transform: translateY(20px) rotate(-8deg); transition: all .7s; }
 @keyframes bump { 40% { transform: scale(1.35); } }
-@keyframes rainbow { to { background-position: 300% 0; } }
 .float-text {
   position: fixed; z-index: 61; pointer-events: none; font-weight: 900; font-size: 1.4rem; color: var(--good);
   animation: floatUp 1s ease-out forwards; transform: translate(-50%, 0); white-space: nowrap;
