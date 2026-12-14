@@ -686,8 +686,18 @@ const App = (() => {
         // Quizlet's set page groups terms under progress headings ("Mastered (2)", "Select these 2"...);
         // a copied page carries them along, so drop those lines.
         const QUIZLET_UI = /^[ \t]*(?:Terms in this set|Mastered|Still learning|Not studied|Learning|Familiar|Unfamiliar)[ \t]*\(\d+\)[ \t]*$|^[ \t]*Select these \d+[ \t]*$|^[ \t]*You(?:'|\u2019|\s)[^\n]{0,40}\bthese terms\b[^\n]*$/gim;
+        // Copied Quizlet set page: any run of blank lines starts a new card. The first line after the
+        // gap is the term, and every line up to the next gap is the answer.
+        const QUIZLET_GAP = /\n(?:[ \t]*\n)+/;
         const parse = () => {
           const text = raw.value.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(QUIZLET_UI, "");
+          const blocks = text.split(QUIZLET_GAP).map(b => b.trim()).filter(Boolean);
+          if ((m1 === "auto" || m1 === "nl") && m2 === "nl" && !text.includes("\t") && blocks.length > 1 && blocks.some(b => b.includes("\n"))) {
+            return blocks.map(block => {
+              const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+              return { front: lines[0] || "", back: lines.slice(1).join("\n") };
+            });
+          }
           if (isLineMode(text)) return parseLines(text).map(c => ({ front: c.front.trim(), back: c.back.trim() })).filter(c => c.front || c.back);
           const rowSep = m2 === "nl" ? "\n" : m2 === "blank" ? BLANK : m2 === "custom" ? box.querySelector("#c2").value || "\n" : m2;
           const rows = text.split(rowSep).filter(r => r.trim());
