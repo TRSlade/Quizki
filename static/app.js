@@ -683,9 +683,11 @@ const App = (() => {
           for (let i = 0; i < lines.length; i += 2) out.push({ front: lines[i], back: lines[i + 1] || "" });
           return out;
         };
+        // Quizlet's set page groups terms under progress headings ("Mastered (2)", "Select these 2"...);
+        // a copied page carries them along, so drop those lines.
+        const QUIZLET_UI = /^[ \t]*(?:Terms in this set|Mastered|Still learning|Not studied|Learning|Familiar|Unfamiliar)[ \t]*\(\d+\)[ \t]*$|^[ \t]*Select these \d+[ \t]*$|^[ \t]*You(?:'|\u2019|\s)[^\n]{0,40}\bthese terms\b[^\n]*$/gim;
         const parse = () => {
-          const text = raw.value.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ")
-            .replace(/^\s*Terms in this set\s*\(\d+\)\s*\n/i, "");
+          const text = raw.value.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(QUIZLET_UI, "");
           if (isLineMode(text)) return parseLines(text).map(c => ({ front: c.front.trim(), back: c.back.trim() })).filter(c => c.front || c.back);
           const rowSep = m2 === "nl" ? "\n" : m2 === "blank" ? BLANK : m2 === "custom" ? box.querySelector("#c2").value || "\n" : m2;
           const rows = text.split(rowSep).filter(r => r.trim());
