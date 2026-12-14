@@ -154,12 +154,15 @@ const FX = (() => {
     if (bump) { void comboEl.offsetWidth; comboEl.classList.add("bump"); }
   }
 
-  /** Call when the learner gets something right. `el` = element to burst from. */
+  /** Call when the learner gets something right. `el` = element to burst from. `checked` = the app graded it
+   *  and it may earn sunshine (see Forest.counts). Returns true when the sunshine streak went up. */
   function correct(el, checked = false) {
     combo++;
     if (checked) graded++;
+    lostTo = null;
     saveCombo();
     best = Math.max(best, combo);
+    const ret = !!checked;
     const { x, y } = centerOf(el);
     const step = Math.min(combo, 12);
     tone([523.25 * Math.pow(2, step / 12), 659.25 * Math.pow(2, step / 12), 783.99 * Math.pow(2, step / 12)], .08, "triangle", .1);
@@ -173,11 +176,24 @@ const FX = (() => {
       if (combo >= 5) rain(combo >= 20 ? 260 : 140);
       setTimeout(() => tone([523.25, 659.25, 783.99, 1046.5], .1, "square", .06), 120);
     }
+    return ret;
+  }
+
+  /** Set by the last miss, so "Override: I was right" can hand the streak back. */
+  let lostTo = null;
+  /** Undo the last miss: restore both streaks as they were (the overridden answer itself earns nothing). */
+  function undoWrong() {
+    if (!lostTo) return;
+    combo = lostTo.combo; graded = lostTo.graded; lostTo = null;
+    saveCombo();
+    best = Math.max(best, combo);
+    renderCombo(false);
   }
 
   /** Call when the learner misses. */
   function wrong(el) {
     const lost = combo;
+    lostTo = { combo, graded };
     combo = 0;
     graded = 0;
     saveCombo();
@@ -217,7 +233,7 @@ const FX = (() => {
   function reset() { best = 0; renderCombo(false); }
 
   return {
-    burst, rain, correct, wrong, celebrate, reset, banner, tone, centerOf, reward,
+    burst, rain, correct, wrong, undoWrong, celebrate, reset, banner, tone, centerOf, reward,
     get combo() { return combo; },
     get graded() { return graded; },
     get best() { return best; },

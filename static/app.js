@@ -616,7 +616,7 @@ const App = (() => {
       fill(cards) {
         // replace trailing empty rows first
         for (const r of rows.filter(r => !r.f.textContent.trim() && !r.b.textContent.trim() && !r.f.querySelector("img") && !r.b.querySelector("img"))) { r.el.remove(); rows.splice(rows.indexOf(r), 1); }
-        cards.forEach(c => add(esc(c.front), esc(c.back)));
+        cards.forEach(c => add(esc(c.front).replace(/\n/g, "<br>"), esc(c.back).replace(/\n/g, "<br>")));
         renum();
       },
     };
@@ -624,9 +624,9 @@ const App = (() => {
 
   const QUIZLET_STEPS = `<ol class="muted" style="margin:0 0 12px;padding-left:20px;font-size:.92rem">
       <li>Open the set on <b>quizlet.com</b> (in a browser, not the phone app).</li>
-      <li>Click <b>⋯</b> (more) → <b>Export</b>. If someone else's set has no Export option, use <b>Make a copy</b> first, then export your copy.</li>
-      <li>Leave "Between term and definition" on <b>Tab</b> and "Between rows" on <b>New line</b>, click <b>Copy text</b>, and paste it below.</li>
-    </ol><p class="muted" style="font-size:.85rem;margin-top:-4px">Quizlet's export is text only, so images and audio don't come across.</p>`;
+      <li><b>Your own set:</b> click <b>⋯</b> (more) → <b>Export</b>, leave <b>Tab</b> and <b>New line</b> selected, click <b>Copy text</b>, and paste it below.</li>
+      <li><b>Someone else's set</b> (no Export option): scroll down to <b>Terms in this set</b>, select everything from the first term to the last definition, copy it, and paste it below. Quizki reads the term from the first line of each card and the definition from the lines under it.</li>
+    </ol><p class="muted" style="font-size:.85rem;margin-top:-4px">Only text comes across from Quizlet. Images and audio don't.</p>`;
 
   /** Bulk import from pasted text or a .txt/.csv/.tsv file (Quizlet export, Word, Excel, Sheets...). */
   function pasteImport(onDone, { quizlet = false } = {}) {
@@ -637,10 +637,10 @@ const App = (() => {
         <input type="file" id="file" accept=".txt,.csv,.tsv,text/plain,text/csv" hidden></label></div>
       <div class="row" style="margin-top:14px;align-items:flex-start;gap:30px">
         <div><b>Between term and definition</b><div class="seg" id="sep1" style="margin-top:6px">
-          <button data-v="auto" class="on">Auto</button><button data-v="tab">Tab</button><button data-v=",">Comma</button><button data-v=" - ">Dash</button><button data-v="custom">Custom</button></div>
+          <button data-v="auto" class="on">Auto</button><button data-v="tab">Tab</button><button data-v=",">Comma</button><button data-v=" - ">Dash</button><button data-v="nl">New line</button><button data-v="custom">Custom</button></div>
           <input class="input" id="c1" placeholder="Custom separator" style="margin-top:6px;padding:6px 10px;max-width:200px" hidden></div>
         <div><b>Between cards</b><div class="seg" id="sep2" style="margin-top:6px">
-          <button data-v="nl" class="on">New line</button><button data-v=";">Semicolon</button><button data-v="custom">Custom</button></div>
+          <button data-v="nl" class="on">New line</button><button data-v="blank">Blank line</button><button data-v=";">Semicolon</button><button data-v="custom">Custom</button></div>
           <input class="input" id="c2" placeholder="Custom separator" style="margin-top:6px;padding:6px 10px;max-width:200px" hidden></div>
       </div>
       <p class="muted" id="prev" style="margin-top:12px"></p>
@@ -656,9 +656,38 @@ const App = (() => {
           const i = line.indexOf(",");
           return i < 0 ? [line, ""] : [line.slice(0, i), unquote(line.slice(i + 1))];
         };
+        // Copying a set's page (not its Export) gives the term on one line, the definition on the
+        // line(s) under it, and a blank line between cards. Also handles plain alternating lines.
+        const BLANK = /\n[ \t]*\n/;
+        const blocksOf = text => text.split(BLANK).map(b => b.trim()).filter(Boolean);
+        const isLineMode = text => {
+          if (m1 === "nl") return true;
+          if (m1 !== "auto" || text.includes("\t")) return false;
+          const blocks = blocksOf(text);
+          return blocks.length > 1 && blocks.filter(b => b.includes("\n")).length >= blocks.length * 0.8;
+        };
+        const parseLines = text => {
+          const toCard = block => {
+            const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+            return { front: lines[0] || "", back: lines.slice(1).join("\n") };
+          };
+          if (m2 !== "nl") {
+            const rowSep = m2 === "blank" ? BLANK : m2 === "custom" ? box.querySelector("#c2").value || BLANK : m2;
+            return text.split(rowSep).map(toCard);
+          }
+          const blocks = blocksOf(text);
+          if (blocks.length > 1 && blocks.some(b => b.includes("\n"))) return blocks.map(toCard);
+          // no blank lines between cards, or one line per block: pair lines up (term, definition, term...)
+          const lines = blocks.flatMap(b => b.split("\n")).map(l => l.trim()).filter(Boolean);
+          const out = [];
+          for (let i = 0; i < lines.length; i += 2) out.push({ front: lines[i], back: lines[i + 1] || "" });
+          return out;
+        };
         const parse = () => {
-          const text = raw.value.replace(/\r\n?/g, "\n");
-          const rowSep = m2 === "nl" ? "\n" : m2 === "custom" ? box.querySelector("#c2").value || "\n" : m2;
+          const text = raw.value.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ")
+            .replace(/^\s*Terms in this set\s*\(\d+\)\s*\n/i, "");
+          if (isLineMode(text)) return parseLines(text).map(c => ({ front: c.front.trim(), back: c.back.trim() })).filter(c => c.front || c.back);
+          const rowSep = m2 === "nl" ? "\n" : m2 === "blank" ? BLANK : m2 === "custom" ? box.querySelector("#c2").value || "\n" : m2;
           const rows = text.split(rowSep).filter(r => r.trim());
           let sep = m1 === "tab" ? "\t" : m1 === "custom" ? box.querySelector("#c1").value : m1;
           if (m1 === "auto") sep = rows.some(r => r.includes("\t")) ? "\t" : rows.every(r => r.includes(" - ")) ? " - " : rows.every(r => r.includes(",")) ? "," : "\t";
@@ -671,7 +700,9 @@ const App = (() => {
         };
         const upd = () => {
           const c = parse();
-          box.querySelector("#prev").innerHTML = c.length ? `Found <b>${plural(c.length, "card")}</b>. First: <i>${esc(c[0].front)}</i> → <i>${esc(c[0].back)}</i>` : "";
+          const missing = c.filter(x => !x.back).length;
+          box.querySelector("#prev").innerHTML = c.length ? `Found <b>${plural(c.length, "card")}</b>. First: <i>${esc(c[0].front)}</i> → <i>${esc(c[0].back)}</i>`
+            + (missing ? `<br><span style="color:var(--hard)">${plural(missing, "card")} ${missing === 1 ? "has" : "have"} no definition. Try a different separator above.</span>` : "") : "";
         };
         for (const [id, inp, set] of [["#sep1", "#c1", v => (m1 = v)], ["#sep2", "#c2", v => (m2 = v)]]) {
           box.querySelectorAll(id + " button").forEach(b => (b.onclick = () => {

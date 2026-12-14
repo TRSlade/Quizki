@@ -354,8 +354,7 @@
       if (ok) {
         sessionCorrect++;
         st.levels[it.id] = nextLevel(it);
-        FX.correct(el || card, true);
-        Forest.earn(FX.graded);
+        if (FX.correct(el || card, Forest.counts("learn", it.id))) Forest.earn(FX.graded);
       } else {
         FX.wrong(card);
         // bring it back later this round (max 3 tries, then it waits for the next round)
@@ -372,8 +371,9 @@
       round.first[it.id] = true;
       sessionCorrect++;
       st.levels[it.id] = nextLevel(it);
-      FX.correct(card, true);
-      Forest.earn(FX.graded);
+      // the miss is undone, so the streak comes back, but an overridden answer adds no sunshine
+      FX.undoWrong();
+      FX.correct(card);
       paintBar(); save();
       setTimeout(ask, 700);
     }
@@ -1017,8 +1017,7 @@
           if (a.t.id === t.id) {
             a.el.classList.remove("sel");
             a.el.classList.add("hit"); el.classList.add("hit");
-            FX.correct(el, true);
-            Forest.earn(FX.graded);
+            if (FX.correct(el, Forest.counts("match", t.id))) Forest.earn(FX.graded);
             setTimeout(() => { a.el.classList.add("gone"); el.classList.add("gone"); }, 250);
             if (--left === 0) finish((performance.now() - t0) / 1000 + penalty);
           } else {

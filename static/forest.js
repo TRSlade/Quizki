@@ -258,6 +258,21 @@ const Forest = (() => {
     return compute(days, s.todayDate, owned || []).biome;
   }
 
+  /* ---- anti-farming: a card only adds to the sunshine streak the first time it's answered right in a mode
+   *  within COOLDOWN_H hours. Repeats don't break the streak, they just don't add to it, so replaying a tiny
+   *  deck in Learn or Match earns nothing extra while normal studying is unaffected. */
+  const COOLDOWN_H = 12, COOLDOWN_KEY = "quizki.sunCooldown";
+  function counts(mode, cardId) {
+    const now = Date.now(), key = `${mode}:${cardId}`, ttl = COOLDOWN_H * 3600000;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(COOLDOWN_KEY)) || {}; } catch (e) {}
+    if (now - (seen[key] || 0) < ttl) return false;
+    seen[key] = now;
+    for (const k in seen) if (now - seen[k] >= ttl) delete seen[k];
+    try { localStorage.setItem(COOLDOWN_KEY, JSON.stringify(seen)); } catch (e) {}
+    return true;
+  }
+
   /** Call after a correct answer in a graded mode, with the current answer streak. */
   function earn(n) {
     if (!xpFor(n)) return;
@@ -558,7 +573,7 @@ const Forest = (() => {
     if (burning) bits.push(`🔥 ${burning} burning`);
     if (stumps) bits.push(`🪵 ${stumps} stump${stumps === 1 ? "" : "s"}`);
     const xpNow = xpProgress(s.rewards || []);
-    const goals = `<span class="xp-goal" title="Soak up sunshine with answer streaks in Learn and Match: 3 in a row +10, 5 in a row +20, 10 in a row +50, and every 10 after that pays more (20 → +75, 30 → +115, up to +${XP_MAX}). Every ${XP_PER_TREE} sunshine grows a fruit tree, and every 3rd fruit tree brings an animal. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal. Each landscape has its own.">☀️ <span class="xp-bar"><span style="width:${(xpNow / XP_PER_TREE * 100).toFixed(1)}%"></span></span> ${xpNow}/${XP_PER_TREE} sunshine toward a fruit tree ⓘ</span>`;
+    const goals = `<span class="xp-goal" title="Soak up sunshine with answer streaks in Learn and Match: 3 in a row +10, 5 in a row +20, 10 in a row +50, and every 10 after that pays more (20 → +75, 30 → +115, up to +${XP_MAX}). Every ${XP_PER_TREE} sunshine grows a fruit tree, and every 3rd fruit tree brings an animal. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal. Each landscape has its own. A card adds to your sunshine streak once every ${COOLDOWN_H} hours per mode, so repeat answers keep the streak going but don't add to it.">☀️ <span class="xp-bar"><span style="width:${(xpNow / XP_PER_TREE * 100).toFixed(1)}%"></span></span> ${xpNow}/${XP_PER_TREE} sunshine toward a fruit tree ⓘ</span>`;
     return `<div class="forest-cap"><span>${msg}</span><span class="muted">${bits.join(" · ")}</span></div>
       <div class="forest-cap forest-goals muted">${state.empty ? "" : cloudMeter(state.fire ? 0 : n)}${goals}</div>`;
   }
@@ -644,5 +659,5 @@ const Forest = (() => {
   /** True while the landscape is burning (used to celebrate the rain when studying resumes). */
   const isBurning = s => s && s.todayDate ? compute(s.days || {}, s.todayDate, s.rewards || []).fire : false;
 
-  return { compute, render, isBurning, earn, rewardsFor, xpFor, biomeAt, BIOMES, RULES: { FILL, STORM, MISS_CLOUDS, GUST_RUN, XP_PER_TREE, XP_MAX, RARE_RUN, LEGEND_RUN } };
+  return { compute, render, isBurning, earn, counts, rewardsFor, xpFor, biomeAt, BIOMES, RULES: { FILL, STORM, MISS_CLOUDS, GUST_RUN, XP_PER_TREE, XP_MAX, RARE_RUN, LEGEND_RUN, COOLDOWN_H } };
 })();
