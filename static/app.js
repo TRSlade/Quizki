@@ -686,16 +686,15 @@ const App = (() => {
         // Quizlet's set page groups terms under progress headings ("Mastered (2)", "Select these 2"...);
         // a copied page carries them along, so drop those lines.
         const QUIZLET_UI = /^[ \t]*(?:Terms in this set|Mastered|Still learning|Not studied|Learning|Familiar|Unfamiliar)[ \t]*\(\d+\)[ \t]*$|^[ \t]*Select these \d+[ \t]*$|^[ \t]*You(?:'|\u2019|\s)[^\n]{0,40}\bthese terms\b[^\n]*$/gim;
-        // Copied Quizlet set page: any run of blank lines starts a new card. The first line after the
-        // gap is the term, and every line up to the next gap is the answer.
-        const QUIZLET_GAP = /\n(?:[ \t]*\n)+/;
+        // Copied Quizlet set page: 2 or more empty lines in a row start a new card. The first line after
+        // the gap is the term; every line up to the next gap is the answer, single empty lines included.
+        const QUIZLET_GAP = /\n(?:[ \t]*\n){2,}/;
         const parse = () => {
           const text = raw.value.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(QUIZLET_UI, "");
-          const blocks = text.split(QUIZLET_GAP).map(b => b.trim()).filter(Boolean);
-          if ((m1 === "auto" || m1 === "nl") && m2 === "nl" && !text.includes("\t") && blocks.length > 1 && blocks.some(b => b.includes("\n"))) {
-            return blocks.map(block => {
-              const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
-              return { front: lines[0] || "", back: lines.slice(1).join("\n") };
+          if ((m1 === "auto" || m1 === "nl") && m2 === "nl" && !text.includes("\t") && QUIZLET_GAP.test(text.trim())) {
+            return text.split(QUIZLET_GAP).map(b => b.trim()).filter(Boolean).map(block => {
+              const [front, ...rest] = block.split("\n").map(l => l.trim());
+              return { front, back: rest.join("\n").replace(/\n{2,}/g, "\n\n").trim() };
             });
           }
           if (isLineMode(text)) return parseLines(text).map(c => ({ front: c.front.trim(), back: c.back.trim() })).filter(c => c.front || c.back);
