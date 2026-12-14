@@ -472,6 +472,8 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 
 /* ---------- fit-to-window questions + zoom */
 .q-card .q-prompt { min-height: 0; }
+/* Learn prompts read left-aligned, even when the deck's note type centers its cards */
+.q-card .q-prompt.card-content { text-align: left !important; }
 .q-card.split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 28px; align-items: start; }
 .q-card.split .q-prompt { margin-bottom: 0; }
 .q-card.split .choices { grid-template-columns: 1fr; gap: 10px; }
