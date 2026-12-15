@@ -1,8 +1,12 @@
 /* Streak landscapes (it starts as the Streak Forest).
    - A tree (or cactus, or palm) is planted for every study day.
-   - Every landscape holds FILL plants. Once it's full and nothing in it is burnt, it's completed: it stays
+   - Every landscape holds FILL plants: one per study day, plus every fruit tree earned there with answer
+     streaks, so studying daily and studying hard both get you there. Once it's full and nothing in it is
+     burnt, it's completed: it stays
      forever with everything that lives there (look back at it with the tabs), and the streak moves on to a
-     new landscape picked at random: savannah, desert, beach... (then any of them again, in a new order).
+     new landscape picked at random: savannah, desert, beach, galaxy... (then any of them again, in a new order).
+   - The galaxy is the odd one out: its "plants" are stars lit in the sky, storm clouds are space dust,
+     lightning is a supernova, the fire is a burnout (stars glow red, then go dark), and the rain is stardust.
    - Storm clouds: every fully missed day rolls in MISS_CLOUDS clouds. Every 10 right in a row in Learn
      blows one away. When STORM clouds have gathered, lightning strikes and the landscape catches fire; the
      fire spreads every day you stay away. Study again and rain puts it out, leaving stumps that regrow first.
@@ -14,7 +18,7 @@ const Forest = (() => {
   const toIdx = s => Math.round(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / DAY);
   const fmtDay = d => new Date(d * DAY).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   const cap = s => s[0].toUpperCase() + s.slice(1);
-  const FILL = 50;          // plants that complete a landscape
+  const FILL = 50;          // plants (study-day plants + fruit trees) that complete a landscape
   const BONUS_SHOWN = 60;   // most fruit trees / animals drawn per landscape
 
   /* ---- weather rules */
@@ -42,7 +46,7 @@ const Forest = (() => {
      always knows which landscape it came from. */
   const BIOMES = {
     forest: {
-      name: "forest", icon: "🌲", one: "tree", many: "trees", hue: 120, sat: 45,
+      name: "forest", icon: "🌲", one: "tree", many: "trees", prize: ["fruit tree", "🍎", "fruit trees"], hue: 120, sat: 45,
       kinds: { pine: 5, round: 4, birch: 1 },
       sky: [[143, 211, 255], [217, 241, 255]], ground: [[134, 192, 108], [106, 171, 82]],
       ambient: [["🦌", 640, 238, 30, 14], ["🐇", 120, 244, 22, 30]],
@@ -58,7 +62,7 @@ const Forest = (() => {
       },
     },
     savannah: {
-      name: "savannah", icon: "🌾", one: "tree", many: "trees", hue: 85, sat: 40,
+      name: "savannah", icon: "🌾", one: "tree", many: "trees", prize: ["fruit tree", "🥭", "fruit trees"], hue: 85, sat: 40,
       kinds: { acacia: 5, baobab: 2, bush: 3 },
       sky: [[120, 190, 240], [255, 226, 170]], ground: [[214, 184, 100], [196, 162, 78]],
       ambient: [["🦒", 650, 232, 34, 14], ["🦓", 130, 244, 24, 30]],
@@ -75,7 +79,7 @@ const Forest = (() => {
       },
     },
     desert: {
-      name: "desert", icon: "🌵", one: "cactus", many: "cacti", hue: 105, sat: 32,
+      name: "desert", icon: "🌵", one: "cactus", many: "cacti", prize: ["blooming cactus", "🌺", "blooming cacti"], hue: 105, sat: 32,
       kinds: { saguaro: 5, barrel: 2, pear: 2, joshua: 2 },
       sky: [[100, 170, 235], [255, 232, 190]], ground: [[238, 204, 140], [226, 186, 118]], sun: 32,
       ambient: [["🐫", 640, 238, 30, 14], ["🦎", 130, 248, 18, 30]],
@@ -91,7 +95,7 @@ const Forest = (() => {
       },
     },
     beach: {
-      name: "beach", icon: "🏖️", one: "palm", many: "palms", hue: 125, sat: 48,
+      name: "beach", icon: "🏖️", one: "palm", many: "palms", prize: ["tropical tree", "🥥", "tropical trees"], hue: 125, sat: 48,
       kinds: { palm: 5, palmL: 4, grass: 2 },
       sky: [[110, 200, 255], [214, 244, 255]], ground: [[240, 220, 168], [232, 206, 148]],
       sea: [[54, 150, 205], [110, 200, 230]], water: [122, 142],
@@ -109,8 +113,29 @@ const Forest = (() => {
       },
       swimmers: ["🐠", "🐡", "🪼", "🐬", "🐋", "🦈", "🐙", "🦑", "🐳", "🧜‍♀️"],
     },
+    galaxy: {
+      name: "galaxy", icon: "🌌", one: "star", many: "stars", prize: ["planet", "🪐", "planets"], plant: "light", planted: "lit", hue: 200, sat: 90,
+      space: true, // stars float in the sky; weather becomes space dust / supernova / burnout / stardust
+      kinds: { star: 6, giant: 2, twin: 2 },
+      sky: [[8, 6, 34], [52, 26, 92]], ground: [[86, 70, 128], [64, 50, 102]],
+      water: [26, 110], // open space, where ships and comets drift
+      ambient: [["👽", 640, 244, 24, 14], ["🛰️", 140, 62, 18, 30]],
+      fruit: {
+        ringed: { name: "ringed planet", emoji: "🪐", fruit: "#fff1c4", shape: "planet", crown: ["#d99a4e", "#f6d08a"] },
+        blueplanet: { name: "blue planet", emoji: "🌍", fruit: "#4cbf6a", shape: "moon", crown: ["#2f6fd0", "#5b9cf0"] },
+        redplanet: { name: "red planet", emoji: "🔴", fruit: "#8a2c1c", shape: "moon", crown: ["#c4502e", "#e07a4e"] },
+        moon: { name: "cratered moon", emoji: "🌙", fruit: "#8f8c9e", shape: "moon", crown: ["#cfcdd8", "#e9e8ef"] },
+        goldsun: { name: "golden sun", emoji: "🌟", fruit: "#ff9a1f", shape: "giant", crown: ["#ffb020", "#ffe066"] },
+      },
+      animals: {
+        common: { "👽": "alien", "🛸": "UFO", "🛰️": "satellite", "🚀": "rocket", "👾": "space critter", "🌑": "moon rock", "🌠": "shooting star" },
+        rare: { "🧑‍🚀": "astronaut", "🤖": "robot", "☄️": "comet", "🌕": "full moon" },
+        legendary: { "🌞": "living star", "🌌": "pocket galaxy", "🦸": "galactic hero" },
+      },
+      swimmers: ["🛸", "🛰️", "🚀", "🌠", "☄️", "🌕", "🌞", "🌌", "🦸"],
+    },
   };
-  const FIRST = "forest", OTHERS = ["savannah", "desert", "beach"];
+  const FIRST = "forest", OTHERS = ["savannah", "desert", "beach", "galaxy"];
 
   // lookups: which landscape / tier every reward type belongs to
   const FRUIT_INFO = {}, ANIMAL_INFO = {};
@@ -155,18 +180,28 @@ const Forest = (() => {
     const studied = Object.keys(days).filter(k => days[k] > 0).sort();
     const today = toIdx(todayKey);
     const gusts = new Map();
-    for (const r of log) if (r.kind === "gust" && r.date) { const d = toIdx(r.date); gusts.set(d, (gusts.get(d) || 0) + 1); }
+    // fruit trees earned each day (by biome) also fill the landscape they grow in
+    const fruitOn = new Map();
+    for (const r of log) {
+      if (!r.date) continue;
+      const d = toIdx(r.date);
+      if (r.kind === "gust") gusts.set(d, (gusts.get(d) || 0) + 1);
+      if (r.kind === "tree") { if (!fruitOn.has(d)) fruitOn.set(d, []); fruitOn.get(d).push(FRUIT_INFO[r.type]?.biome); }
+    }
+    // count day d's fruit trees that belong to `l` (same rule as landOf: a fruit tree lives in its own biome)
+    const addFruit = (l, d) => { for (const b of fruitOn.get(d) || []) if (!b || b === l.biome) l.fruit++; };
     let fire = false, lastEvent = null, nextId = 0, clouds = 0;
     if (!studied.length) {
-      const land = { k: 0, biome: FIRST, start: today, trees: [] };
+      const land = { k: 0, biome: FIRST, start: today, trees: [], fruit: 0 };
       return { trees: land.trees, lands: [land], land, biome: FIRST, fire, lastEvent, today, clouds, empty: true };
     }
     const seed = toIdx(studied[0]);
-    const lands = [{ k: 0, biome: FIRST, start: seed, trees: [] }];
+    const lands = [{ k: 0, biome: FIRST, start: seed, trees: [], fruit: 0 }];
     let land = lands[0];
     const studiedSet = new Set(studied.map(toIdx));
     for (let d = seed; d <= today; d++) {
       const trees = land.trees;
+      addFruit(land, d);
       if (studiedSet.has(d)) {
         if (fire) {
           fire = false;
@@ -178,11 +213,12 @@ const Forest = (() => {
         else trees.push({ id: nextId++, n: trees.length, land: land.k, biome: land.biome, planted: d, state: "alive" });
         if (!lastEvent || lastEvent.day !== d) lastEvent = { type: "plant", day: d };
         // a full, healthy landscape is complete: the streak moves on to a new one
-        if (trees.length >= FILL && trees.every(t => t.state === "alive")) {
+        if (trees.length + land.fruit >= FILL && trees.every(t => t.state === "alive")) {
           land.end = d; land.done = true;
           const from = land.biome;
-          land = { k: lands.length, biome: biomeAt(lands.length, seed), start: d, trees: [] };
+          land = { k: lands.length, biome: biomeAt(lands.length, seed), start: d, trees: [], fruit: 0 };
           lands.push(land);
+          addFruit(land, d); // fruit trees earned later that day already grew in the new landscape
           lastEvent = { type: "complete", day: d, from, to: land.biome };
         }
       } else if (d < today) {
@@ -286,16 +322,17 @@ const Forest = (() => {
       try { await App.api("POST", "api/rewards", { kind: r.kind, type: r.type, streak: n }); owned.push({ ...r, streak: n }); }
       catch (e) { return; }
     }
-    const xp = xpFor(n), xpLine = `${xpProgress(owned)} / ${XP_PER_TREE} ☀️ toward your next fruit tree`;
+    const xp = xpFor(n), xpLine = `${xpProgress(owned)} / ${XP_PER_TREE} ☀️ toward your next ${B.prize[0]}`;
     const hadClouds = n % GUST_RUN === 0 && weather && weather.clouds > 0;
     if (hadClouds) weather.clouds--;
-    const cloudNote = hadClouds ? (weather.clouds ? `💨 Blew away a storm cloud (${weather.clouds} left)` : "💨 Blew away the last storm cloud! ☀️") : "";
+    const cloud = B.space ? "dust cloud" : "storm cloud";
+    const cloudNote = hadClouds ? (weather.clouds ? `💨 Blew away a ${cloud} (${weather.clouds} left)` : `💨 Blew away the last ${cloud}! ${B.space ? "✨" : "☀️"}`) : "";
     const best = got.find(r => r.tier === "legendary") || got.find(r => r.tier === "rare") || got.find(r => r.kind === "tree") || got.find(r => r.kind === "animal");
     let emoji, title, sub, tier;
     if (best) {
       const label = nameOf(best);
       emoji = best.kind === "tree" ? (FRUIT_INFO[best.type]?.emoji || "🌳") : best.type; tier = best.tier;
-      title = best.kind === "tree" ? `You grew ${/^[aeiou]/.test(label) ? "an" : "a"} ${label}!`
+      title = best.kind === "tree" ? `You ${B.space ? "discovered" : "grew"} ${/^[aeiou]/.test(label) ? "an" : "a"} ${label}!`
         : best.tier === "legendary" ? `A legendary ${label} appeared!` : best.tier === "rare" ? `A rare ${label} joined your ${B.name}!` : `A ${label} moved into your ${B.name}!`;
       const pet = best.kind === "tree" && got.find(r => r.tier === "common");
       sub = pet ? `…and a ${nameOf(pet)} ${pet.type} moved in with it!` : `${n} in a row · +${xp} sunshine · see it on the home page`;
@@ -312,11 +349,14 @@ const Forest = (() => {
     const B = BIOMES[t.biome] || BIOMES[FIRST];
     // golden-ratio spacing spreads each landscape's plants evenly across it, with a little jitter
     const x = 30 + (((t.n ?? t.id) * 0.618034 + 0.07 + (t.land || 0) * 0.29) % 1) * 740 + (r() - 0.5) * 12;
-    const y = 150 + r() * 95; // depth: further back = higher up = smaller
+    const dy = r();
+    // depth: further back = higher up = smaller. Stars float anywhere in the sky above the alien ground.
+    const y = B.space ? 62 + dy * 140 : 150 + dy * 95;
+    const depth = B.space ? 0.6 + ((dy * 977) % 1) * 0.4 : 0.55 + dy * 0.45;
     const weights = Object.entries(B.kinds), total = weights.reduce((a, [, w]) => a + w, 0);
     let roll = r() * total, kind = weights[0][0];
     for (const [k, w] of weights) { if ((roll -= w) < 0) { kind = k; break; } }
-    return { x: Math.max(20, Math.min(780, x)), y, kind, hue: Math.floor(r() * 30) };
+    return { x: Math.max(20, Math.min(780, x)), y, depth, kind, hue: Math.floor(r() * 30) };
   }
 
   function stageOf(t, today) {
@@ -366,13 +406,26 @@ const Forest = (() => {
     palm: c => palm(c, 1),
     palmL: c => palm(c, -1),
     grass: c => `<path d="M0 0 Q-6 -10 -12 -18 M0 0 Q-1 -12 -3 -23 M0 0 Q3 -12 6 -21 M0 0 Q7 -8 13 -14" stroke="${c.leaf}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+    // galaxy: stars and planets hang in the sky above their (invisible) base point
+    star: c => `<circle cy="-36" r="15" fill="${c.leaf}" opacity=".22"/><polygon points="${star(0, -36, 14, 4, 4)}" fill="${c.leaf}"/>
+      <circle cy="-36" r="4" fill="${c.leaf2}"/>`,
+    giant: c => `<circle cy="-40" r="27" fill="${c.leaf}" opacity=".16"/><circle cy="-40" r="18" fill="${c.leaf}" opacity=".32"/>
+      <circle cy="-40" r="11" fill="${c.leaf2}"/>`,
+    twin: c => `<circle cx="-9" cy="-34" r="12" fill="${c.leaf}" opacity=".22"/><circle cx="10" cy="-44" r="10" fill="${c.leaf2}" opacity=".22"/>
+      <circle cx="-9" cy="-34" r="6" fill="${c.leaf}"/><circle cx="10" cy="-44" r="4.5" fill="${c.leaf2}"/>`,
+    planet: c => `<g transform="rotate(-14 0 -36)"><path d="M-30 -36 A30 8 0 0 1 30 -36" stroke="${c.leaf2}" stroke-width="3.5" fill="none"/></g>
+      <circle cy="-36" r="16" fill="${c.leaf}"/><path d="M-15 -41 Q0 -36 15 -41" stroke="${c.leaf2}" stroke-width="3" fill="none" opacity=".7"/>
+      <g transform="rotate(-14 0 -36)"><path d="M-30 -36 A30 8 0 0 0 30 -36" stroke="${c.leaf2}" stroke-width="3.5" fill="none"/></g>`,
+    moon: c => `<circle cy="-34" r="15" fill="${c.leaf}"/><circle cx="-4" cy="-38" r="10" fill="${c.leaf2}" opacity=".55"/>`,
   };
+  const SPACE_STARS = [[48, 100, 70], [205, 95, 78], [28, 100, 66], [0, 0, 97], [280, 85, 80], [180, 80, 74]]; // h, s, l
   const CACTI = new Set(["saguaro", "barrel", "pear"]);
   // where the fruit / blossoms of each shape hang: [x0, x1, y0, y1]
   const CROWN = {
     pine: [-15, 15, -55, -20], round: [-17, 17, -60, -30], birch: [-12, 12, -62, -34], acacia: [-26, 26, -56, -46],
     baobab: [-16, 16, -58, -46], bush: [-14, 14, -20, -6], saguaro: [-6, 6, -66, -58], barrel: [-8, 8, -24, -6],
     pear: [-15, 15, -38, -32], joshua: [-14, 14, -50, -38], palm: [6, 22, -56, -50], palmL: [-22, -6, -56, -50], grass: [-8, 8, -18, -8],
+    star: [-6, 6, -42, -30], giant: [-8, 8, -48, -32], twin: [-12, 12, -44, -30], planet: [-10, 10, -44, -28], moon: [-9, 9, -42, -26],
   };
   function dots(kind, color, n, seed, r = 3.6) {
     const [x0, x1, y0, y1] = CROWN[kind], g = rng(seed);
@@ -383,38 +436,48 @@ const Forest = (() => {
 
   function treeSvg(t, today, cls = "") {
     const p = pos(t), B = BIOMES[t.biome] || BIOMES[FIRST];
-    const depth = 0.55 + ((p.y - 150) / 95) * 0.45;
-    const s = [0.45, 0.65, 0.85, 1][stageOf(t, today)] * depth * 1.15;
+    const s = [0.45, 0.65, 0.85, 1][stageOf(t, today)] * p.depth * 1.15;
     if (t.state === "stump") {
-      const body = CACTI.has(p.kind)
+      // a burnt-out star: a dim, cold cinder waiting to be relit
+      const body = B.space
+        ? `<circle cy="-30" r="4.5" fill="#5d5a70"/><circle cy="-30" r="8" fill="none" stroke="#5d5a70" stroke-opacity=".45" stroke-width="1.5"/>`
+        : CACTI.has(p.kind)
         ? `<rect x="-5" y="-6" width="10" height="6" rx="3" fill="#7d7a52"/>`
         : `<rect x="-5" y="-9" width="10" height="9" rx="2" fill="#6b4a2e"/><ellipse cx="0" cy="-9" rx="5" ry="2" fill="#a07850"/>`;
       return `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})"><g class="tree stump ${cls}" data-id="${t.id}">${body}</g></g>`;
     }
     const alive = t.state === "alive";
-    const c = {
+    let c;
+    if (B.space) {
+      // white, yellow, blue, orange... stars; burning out turns them a dying red
+      const [h, sa, l] = SPACE_STARS[p.hue % SPACE_STARS.length];
+      c = alive ? { alive, trunk: "", leaf: `hsl(${h}, ${sa}%, ${l}%)`, leaf2: `hsl(${h}, ${sa}%, ${Math.min(98, l + 16)}%)` }
+        : { alive, trunk: "", leaf: "#a8362a", leaf2: "#ff7a3a" };
+    } else c = {
       alive, trunk: alive ? "#7a4a25" : "#2b2320",
       leaf: alive ? `hsl(${B.hue + p.hue - 15}, ${B.sat}%, ${30 + (p.hue % 10)}%)` : "#3a3330",
       leaf2: alive ? `hsl(${B.hue + p.hue - 10}, ${B.sat + 5}%, ${38 + (p.hue % 10)}%)` : "#4a4240",
     };
     let body = KINDS[p.kind](c);
-    // every 7th plant of a streak blossoms
-    if (alive && t.id % 7 === 6) body += dots(p.kind, CACTI.has(p.kind) ? "#ff6fa8" : "#ffb3d4", 3, t.id, 3);
-    if (t.state === "burning") body += flames();
+    // every 7th plant of a streak blossoms (every 7th star gets a little orbiting planet)
+    if (alive && t.id % 7 === 6) body += B.space ? `<circle cx="13" cy="-46" r="3" fill="#9bd0ff"/>` : dots(p.kind, CACTI.has(p.kind) ? "#ff6fa8" : "#ffb3d4", 3, t.id, 3);
+    if (t.state === "burning") body += flames(B.space);
     // position + size live on the outer group; CSS animations (sprout) only touch the inner one, so a tree
     // always stands on its own base point
     return `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})"><g class="tree ${t.state} ${cls}" data-id="${t.id}">${body}</g></g>`;
   }
 
-  const flames = () => `<g class="flames">
+  // in space, "fire" is a star burning out: a swollen red glow that pulses as it dies
+  const flames = space => space ? `<g class="flames burnout"><circle cy="-36" r="22" fill="#ff4a2a" opacity=".3"/>
+      <circle cy="-36" r="13" fill="#ffae3a" opacity=".45"/></g>` : `<g class="flames">
       <path d="M-14 -20 Q-18 -45 -6 -60 Q-8 -42 0 -38 Q2 -58 10 -70 Q20 -45 14 -20 Z" fill="#ff7a1a"/>
       <path d="M-8 -22 Q-10 -38 -2 -48 Q0 -36 4 -34 Q6 -46 10 -52 Q14 -36 8 -22 Z" fill="#ffd23f"/></g>`;
 
   // `j` counts this landscape's rewards, so every landscape fills up from its own fresh layout
   function bonusPos(r, j, landK) {
     const g = rng(9000 + j * 13 + (r.kind === "tree" ? 0 : 500) + landK * 7919);
-    if (r.kind === "tree") return { x: 30 + g() * 740, y: 155 + g() * 90 };
     const B = BIOMES[biomeOfReward(r)];
+    if (r.kind === "tree") { const x = 30 + g() * 740, d = g(); return B?.space ? { x, y: 64 + d * 136, d } : { x, y: 155 + d * 90, d }; }
     const x = 25 + g() * 750, flip = g() < 0.5, bob = (g() * 2).toFixed(2);
     if (B?.water && B.swimmers.includes(r.type)) return { x, y: B.water[0] + g() * (B.water[1] - B.water[0]), flip, bob, swim: true };
     return { x, y: 205 + g() * 48, flip, bob };
@@ -423,8 +486,8 @@ const Forest = (() => {
 
   function fruitTreeSvg(r, j, landK, fresh) {
     const p = bonusPos(r, j, landK), f = FRUIT_INFO[r.type] || FRUIT_INFO.apple, shape = f.shape || "round";
-    const s = (0.55 + ((p.y - 155) / 90) * 0.45) * 1.15;
     const fb = BIOMES[f.biome];
+    const s = (fb.space ? 0.75 + ((p.d * 977) % 1) * 0.35 : 0.55 + p.d * 0.45) * 1.15;
     const crown = f.crown || (CACTI.has(shape) ? [`hsl(${fb.hue}, 36%, 34%)`, `hsl(${fb.hue}, 40%, 42%)`] : ["hsl(115,48%,34%)", "hsl(112,50%,42%)"]);
     let body = KINDS[shape]({ alive: true, trunk: "#7a4a25", leaf: crown[0], leaf2: crown[1] });
     if (shape === "round") body += `<circle cx="11" cy="-46" r="12" fill="${crown[1]}"/>`;
@@ -435,7 +498,7 @@ const Forest = (() => {
 
   function critterSvg(r, j, landK, fresh) {
     const p = bonusPos(r, j, landK), tier = tierOf(r.type);
-    const size = tier === "legendary" ? 30 : tier === "rare" ? 25 : ["🐞", "🐌", "🐜", "🪲", "🦐", "🐚"].includes(r.type) ? 15 : 20;
+    const size = tier === "legendary" ? 30 : tier === "rare" ? 25 : ["🐞", "🐌", "🐜", "🪲", "🦐", "🐚", "🌑"].includes(r.type) ? 15 : 20;
     const depth = p.swim ? 0.8 : 0.75 + ((p.y - 205) / 48) * 0.35;
     return `<g class="critter ${fresh ? "pop" : ""} ${tier}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
       <title>${nameOf(r)}: ${earnedNote(r)}</title>
@@ -443,12 +506,13 @@ const Forest = (() => {
   }
 
   // storm clouds fill the sky from the edges in; darker as the storm builds
-  function cloudSvg(i, n, cls = "") {
+  function cloudSvg(i, n, cls = "", space = false) {
     const g = rng(700 + i * 31);
     const x = 40 + ((i * 0.618 + 0.13) % 1) * 720, y = 22 + g() * 55, s = 0.8 + g() * 0.6;
     const shade = Math.round(205 - Math.min(n, STORM) * 11 - g() * 12);
-    const c = `rgb(${shade},${shade + 4},${shade + 14})`;
-    return `<g class="cloud ${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(2)})">
+    // in space they're murky purple dust clouds that blot out the stars
+    const c = space ? `rgb(${Math.round(shade * 0.42)},${Math.round(shade * 0.34)},${Math.round(shade * 0.55)})` : `rgb(${shade},${shade + 4},${shade + 14})`;
+    return `<g class="cloud ${cls}" ${space ? `opacity=".9"` : ""} transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(2)})">
       <ellipse cx="0" cy="0" rx="38" ry="15" fill="${c}"/><circle cx="-14" cy="-8" r="15" fill="${c}"/><circle cx="10" cy="-12" r="19" fill="${c}"/></g>`;
   }
 
@@ -457,6 +521,24 @@ const Forest = (() => {
 
   /** Hills, dunes or the sea behind the plants. g: the two ground colours. */
   function landform(biome, g, gloom) {
+    if (biome === "galaxy") {
+      const r = rng(31337);
+      let field = "";
+      for (let i = 0; i < 80; i++) {
+        const tw = i % 3 === 0;
+        field += `<circle cx="${(r() * 800).toFixed(0)}" cy="${(r() * 200).toFixed(0)}" r="${(0.5 + r() * 1.1).toFixed(1)}" fill="#fff"${tw ? ` class="tw" style="animation-delay:-${(r() * 3).toFixed(1)}s"` : ""}/>`;
+      }
+      const ring = sweep => `<g transform="rotate(-18 690 56)"><path d="M650 56 A40 9 0 0 ${sweep} 730 56" stroke="#f6d8a8" stroke-width="3" fill="none" opacity=".85"/></g>`;
+      return `<g class="starfield" opacity="${(1 - gloom * 0.75).toFixed(2)}">${field}</g>
+      <ellipse cx="400" cy="80" rx="470" ry="36" fill="#b48cff" opacity=".13" transform="rotate(-8 400 80)"/>
+      <ellipse cx="380" cy="82" rx="290" ry="14" fill="#ffd6f6" opacity=".1" transform="rotate(-8 400 80)"/>
+      <g opacity="${(1 - gloom * 0.6).toFixed(2)}">${ring(1)}<circle cx="690" cy="56" r="22" fill="#c98af0"/>
+        <path d="M670 50 Q690 56 710 50 M671 63 Q690 68 709 63" stroke="#e7b8ff" stroke-width="3" fill="none"/>${ring(0)}
+        <circle cx="96" cy="38" r="9" fill="#c9c6d6"/><circle cx="93" cy="36" r="2.5" fill="#a9a6b8"/></g>
+      <path d="M0 210 Q 200 194 420 204 T 800 200 V260 H0 Z" fill="${g[0]}"/>
+      <g fill="#0002"><ellipse cx="120" cy="222" rx="18" ry="4"/><ellipse cx="470" cy="216" rx="12" ry="3"/><ellipse cx="700" cy="220" rx="22" ry="4.5"/></g>
+      <path d="M0 236 Q 250 226 500 234 T 800 232 V260 H0 Z" fill="${g[1]}"/>`;
+    }
     if (biome === "savannah") return `<path d="M520 150 L596 110 L612 104 L650 102 L700 114 L790 150 Z" fill="${rgb(mix([138, 150, 172], [90, 98, 116], gloom))}" opacity=".6"/>
       <path d="M0 150 Q 200 134 400 145 T 800 141 V260 H0 Z" fill="${g[0]}"/>
       <path d="M0 178 Q 250 164 500 175 T 800 171 V260 H0 Z" fill="${g[1]}"/>`;
@@ -490,13 +572,17 @@ const Forest = (() => {
       .sort((a, b) => a.y - b.y).map(x => x.svg).join("");
     const alive = trees.filter(t => t.state === "alive").length;
     const n = current ? state.clouds || 0 : 0, gloom = Math.min(n, STORM) / STORM;
-    const sky = fire ? ["#4a3a4a", "#b0603a"] : [rgb(mix(B.sky[0], [74, 86, 110], gloom)), rgb(mix(B.sky[1], [150, 160, 176], gloom))];
+    const gloomSky = B.space ? [[14, 12, 20], [34, 28, 40]] : [[74, 86, 110], [150, 160, 176]];
+    const sky = fire ? (B.space ? ["#1e0816", "#5a1626"] : ["#4a3a4a", "#b0603a"]) : [rgb(mix(B.sky[0], gloomSky[0], gloom)), rgb(mix(B.sky[1], gloomSky[1], gloom))];
     // clouds that just blew away drift off; new ones roll in
     const before = opts.cloudsBefore ?? n;
     let cloudLayer = "";
-    for (let i = 0; i < Math.max(n, before); i++) cloudLayer += cloudSvg(i, n, i >= n ? "blow-away" : i >= before ? "roll-in" : "");
+    for (let i = 0; i < Math.max(n, before); i++) cloudLayer += cloudSvg(i, n, i >= n ? "blow-away" : i >= before ? "roll-in" : "", B.space);
     const bird = (x, y, s) => `<path d="M${x - 8 * s} ${y} Q${x - 4 * s} ${y - 5 * s} ${x} ${y} Q${x + 4 * s} ${y - 5 * s} ${x + 8 * s} ${y}" stroke="#34404f" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-    const birds = alive >= 5 && !fire && n < 6 ? `<g class="birds">${bird(0, 40, 1.2)}${bird(34, 56, 0.9)}${alive >= 20 ? bird(-30, 62, 0.8) : ""}</g>` : "";
+    // in space, shooting stars streak across instead of birds
+    const meteor = (x, y, s) => `<path d="M${x} ${y} l${-40 * s} ${-12 * s}" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="${2 * s}" fill="#fff"/>`;
+    const fly = B.space ? meteor : bird;
+    const birds = alive >= 5 && !fire && n < 6 ? `<g class="birds">${fly(0, 40, 1.2)}${fly(34, 56, 0.9)}${alive >= 20 ? fly(-30, 62, 0.8) : ""}</g>` : "";
     let animals = "";
     if (!fire) for (const [e, x, y, size, need] of B.ambient) if (alive >= need) animals += `<text x="${x}" y="${y}" font-size="${size}">${e}</text>`;
     const groundBase = B.ground.map(g => mix(g, g.map(v => v * 0.72), gloom * 0.7));
@@ -507,7 +593,7 @@ const Forest = (() => {
         ${sea ? `<linearGradient id="fsea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sea[0]}"/><stop offset="1" stop-color="${sea[1]}"/></linearGradient>` : ""}</defs>
       <rect width="800" height="260" fill="url(#fsky)"/>
       ${fire ? `<g class="smoke"><circle cx="300" cy="60" r="40"/><circle cx="360" cy="40" r="50"/><circle cx="520" cy="55" r="45"/></g>`
-        : n < 6 ? `<circle cx="700" cy="50" r="${B.sun || 26}" fill="#ffd84d" class="sun" opacity="${(1 - n / 7).toFixed(2)}"/>` : ""}
+        : n < 6 && !B.space ? `<circle cx="700" cy="50" r="${B.sun || 26}" fill="#ffd84d" class="sun" opacity="${(1 - n / 7).toFixed(2)}"/>` : ""}
       ${birds}
       ${landform(land.biome, ground, gloom)}
       <g class="trees">${layered.map(x => x.svg()).join("")}</g>
@@ -518,10 +604,12 @@ const Forest = (() => {
     </svg>`;
   }
 
-  function cloudMeter(n) {
+  function cloudMeter(n, space) {
     let dots = "";
     for (let i = 0; i < STORM; i++) dots += `<span class="${i < n ? "on" : ""}"></span>`;
-    return `<span class="cloud-meter" title="Storm clouds: each missed day adds ${MISS_CLOUDS}. Every ${GUST_RUN} right in a row in Learn blows one away. At ${STORM}, lightning strikes!">⛈️ <span class="dots">${dots}</span> ${n}/${STORM}</span>`;
+    const tip = space ? `Space dust: each missed day adds ${MISS_CLOUDS}. Every ${GUST_RUN} right in a row in Learn sweeps one away. At ${STORM}, a supernova strikes and your stars start burning out!`
+      : `Storm clouds: each missed day adds ${MISS_CLOUDS}. Every ${GUST_RUN} right in a row in Learn blows one away. At ${STORM}, lightning strikes!`;
+    return `<span class="cloud-meter" title="${tip}">${space ? "🌫️" : "⛈️"} <span class="dots">${dots}</span> ${n}/${STORM}</span>`;
   }
 
   function tabs(state, sel) {
@@ -533,17 +621,20 @@ const Forest = (() => {
     }).join("")}</div>`;
   }
 
-  function bonusBits(items) {
+  const prizeN = (B, n) => n === 1 ? B.prize[0] : B.prize[2];
+  function bonusBits(items, B) {
+    const icon = B.prize[1], space = B.space;
     const fruit = items.filter(x => x.r.kind === "tree").length, pets = items.filter(x => x.r.kind === "animal").length;
     const bits = [];
-    if (fruit) bits.push(`🍎 ${fruit} fruit tree${fruit === 1 ? "" : "s"}`);
-    if (pets) bits.push(`🦊 ${pets} animal${pets === 1 ? "" : "s"}`);
+    if (fruit) bits.push(`${icon} ${fruit} ${prizeN(B, fruit)}`);
+    if (pets) bits.push(space ? `👽 ${pets} space friend${pets === 1 ? "" : "s"}` : `🦊 ${pets} animal${pets === 1 ? "" : "s"}`);
     return { fruit, pets, bits };
   }
 
   function doneCaption(land, items) {
-    const B = BIOMES[land.biome], { bits } = bonusBits(items);
-    return `<div class="forest-cap"><span>✅ You completed this ${B.name} on ${fmtDay(land.end)}: ${land.trees.length} ${B.many}, one for every study day.</span>
+    const B = BIOMES[land.biome], { bits } = bonusBits(items, B);
+    const extra = land.fruit ? ` and ${land.fruit} ${prizeN(B, land.fruit)} from answer streaks` : "";
+    return `<div class="forest-cap"><span>✅ You completed this ${B.name} on ${fmtDay(land.end)}: ${land.trees.length} ${B.many} from study days${extra}.</span>
       <span class="muted">${[`${B.icon} ${land.trees.length} ${B.many}`, ...bits].join(" · ")}</span></div>`;
   }
 
@@ -556,26 +647,35 @@ const Forest = (() => {
     const n = state.clouds || 0;
     const prev = state.lands.length > 1 ? BIOMES[state.lands[state.lands.length - 2].biome] : null;
     const fresh = prev && !land.trees.length;
+    const space = !!B.space, plant = B.plant || "plant", planted = B.planted || "planted";
     let msg;
     if (state.empty) msg = "Study today to plant your first tree 🌱";
-    else if (state.fire) msg = `<b style="color:var(--bad)">🔥 Lightning hit your ${B.name}!</b> Study now to bring the rain before it spreads.`;
+    else if (state.fire) msg = space ? `<b style="color:var(--bad)">💥 A supernova hit your galaxy!</b> Your stars are burning out. Study now to bring the stardust back before it spreads.`
+      : `<b style="color:var(--bad)">🔥 Lightning hit your ${B.name}!</b> Study now to bring the rain before it spreads.`;
     else if (studiedToday && state.lastEvent?.type === "rain" && state.lastEvent.day === state.today)
-      msg = "🌧️ The rain put the fire out! Your stumps will regrow as you keep studying.";
-    else if (fresh && studiedToday) msg = `🎉 Your ${prev.name} is complete! Welcome to the ${B.name} ${B.icon}. Study tomorrow to plant your first ${B.one} here.`;
-    else if (n >= STORM - MISS_CLOUDS) msg = `<b style="color:var(--bad)">⛈️ A storm is brewing!</b> Missing another day will bring lightning. Get ${GUST_RUN} right in a row in Learn to blow clouds away.`;
-    else if (fresh) msg = `Welcome to the ${B.name} ${B.icon}! Study today to plant your first ${B.one} here.`;
-    else if (studiedToday) msg = n ? `🌱 You planted today's ${B.one}. Keep getting ${GUST_RUN} in a row in Learn to clear the clouds.`
+      msg = space ? "✨ Stardust saved your galaxy! Your burnt-out stars will shine again as you keep studying."
+        : "🌧️ The rain put the fire out! Your stumps will regrow as you keep studying.";
+    else if (fresh && studiedToday) msg = `🎉 Your ${prev.name} is complete! Welcome to the ${B.name} ${B.icon}. Study tomorrow to ${plant} your first ${B.one} here.`;
+    else if (n >= STORM - MISS_CLOUDS) msg = space ? `<b style="color:var(--bad)">🌫️ Space dust is gathering!</b> Missing another day will set off a supernova. Get ${GUST_RUN} right in a row in Learn to sweep the dust away.`
+      : `<b style="color:var(--bad)">⛈️ A storm is brewing!</b> Missing another day will bring lightning. Get ${GUST_RUN} right in a row in Learn to blow clouds away.`;
+    else if (fresh) msg = `Welcome to the ${B.name} ${B.icon}! Study today to ${plant} your first ${B.one} here.`;
+    else if (studiedToday) msg = n ? `${space ? "⭐" : "🌱"} You ${planted} today's ${B.one}. Keep getting ${GUST_RUN} in a row in Learn to clear the ${space ? "dust" : "clouds"}.`
+      : space ? ["✨ Clear space! Your stars have never shone brighter.", "🌌 Not a speck of dust. Your brain is the brightest star out here 🧠✨", "🚀 All clear, full thrusters. Keep that streak in orbit!"][state.today % 3]
       : [`☀️ Clear skies! You're on fire, so your ${B.name} doesn't have to be.`, `☀️ Not a cloud in sight. Hot streak, cool ${B.name} ${B.icon}`, "☀️ Clear skies. The only thing burning is your brain 🧠🔥"][state.today % 3];
-    else msg = `Study today to plant a new ${B.one}. Each missed day rolls in ${MISS_CLOUDS} storm clouds, and at ${STORM} lightning strikes! ⚡`;
-    const { pets, bits: bonus } = bonusBits(items);
-    if (state.fire && pets) msg += ` Your ${pets === 1 ? "animal fled" : `${pets} animals fled`} the smoke, but they'll come back once it's out.`;
-    const bits = [`<span title="Fill this ${B.name} with ${FILL} ${B.many} (one per study day, none burnt) to complete it and discover a new landscape">${B.icon} ${alive}/${FILL} ${B.many}</span>`, ...bonus];
-    if (burning) bits.push(`🔥 ${burning} burning`);
-    if (stumps) bits.push(`🪵 ${stumps} stump${stumps === 1 ? "" : "s"}`);
+    else msg = space ? `Study today to light a new star. Each missed day drifts in ${MISS_CLOUDS} dust clouds, and at ${STORM} a supernova makes your stars burn out! 💥`
+      : `Study today to plant a new ${B.one}. Each missed day rolls in ${MISS_CLOUDS} storm clouds, and at ${STORM} lightning strikes! ⚡`;
+    const { pets, bits: bonus } = bonusBits(items, B);
+    if (state.fire && pets) msg += space ? ` Your ${pets === 1 ? "friend fled" : `${pets} friends fled`} the blast, but they'll come back once your stars are relit.`
+      : ` Your ${pets === 1 ? "animal fled" : `${pets} animals fled`} the smoke, but they'll come back once it's out.`;
+    const filled = Math.min(FILL, alive + (land.fruit || 0));
+    const tip = `Fill this ${B.name} with ${FILL} to complete it and discover a new landscape: every study day ${space ? "lights a star" : `plants ${/^[aeiou]/.test(B.one) ? "an" : "a"} ${B.one}`}, and every ${B.prize[0]} you earn with answer streaks counts too. Nothing can be burnt${space ? " out" : ""} when it fills up.`;
+    const bits = [`<span title="${tip}"><b>${B.icon} ${filled}/${FILL} filled</b></span>`, `${alive} ${alive === 1 ? B.one : B.many}`, ...bonus];
+    if (burning) bits.push(space ? `💫 ${burning} burning out` : `🔥 ${burning} burning`);
+    if (stumps) bits.push(space ? `🌑 ${stumps} burnt-out star${stumps === 1 ? "" : "s"}` : `🪵 ${stumps} stump${stumps === 1 ? "" : "s"}`);
     const xpNow = xpProgress(s.rewards || []);
-    const goals = `<span class="xp-goal" title="Soak up sunshine with answer streaks in Learn and Match: 3 in a row +10, 5 in a row +20, 10 in a row +50, and every 10 after that pays more (20 → +75, 30 → +115, up to +${XP_MAX}). Every ${XP_PER_TREE} sunshine grows a fruit tree, and every 3rd fruit tree brings an animal. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal. Each landscape has its own. A card adds to your sunshine streak once every ${COOLDOWN_H} hours per mode, so repeat answers keep the streak going but don't add to it.">☀️ <span class="xp-bar"><span style="width:${(xpNow / XP_PER_TREE * 100).toFixed(1)}%"></span></span> ${xpNow}/${XP_PER_TREE} sunshine toward a fruit tree ⓘ</span>`;
+    const goals = `<span class="xp-goal" title="Soak up sunshine with answer streaks in Learn and Match: 3 in a row +10, 5 in a row +20, 10 in a row +50, and every 10 after that pays more (20 → +75, 30 → +115, up to +${XP_MAX}). Every ${XP_PER_TREE} sunshine ${space ? "forms" : "grows"} ${/^[aeiou]/.test(B.prize[0]) ? "an" : "a"} ${B.prize[0]}, and every 3rd one brings ${space ? "a space friend" : "an animal"}. ${RARE_RUN} in a row: rare animal. ${LEGEND_RUN} in a row: legendary animal. Each landscape has its own. A card adds to your sunshine streak once every ${COOLDOWN_H} hours per mode, so repeat answers keep the streak going but don't add to it.">☀️ <span class="xp-bar"><span style="width:${(xpNow / XP_PER_TREE * 100).toFixed(1)}%"></span></span> ${xpNow}/${XP_PER_TREE} sunshine toward ${/^[aeiou]/.test(B.prize[0]) ? "an" : "a"} ${B.prize[0]} ⓘ</span>`;
     return `<div class="forest-cap"><span>${msg}</span><span class="muted">${bits.join(" · ")}</span></div>
-      <div class="forest-cap forest-goals muted">${state.empty ? "" : cloudMeter(state.fire ? 0 : n)}${goals}</div>`;
+      <div class="forest-cap forest-goals muted">${state.empty ? "" : cloudMeter(state.fire ? 0 : n, space)}${goals}</div>`;
   }
 
   /* ---- one-time animations */
@@ -589,7 +689,11 @@ const Forest = (() => {
     const tx = target ? pos(target).x : 400, ty = target ? pos(target).y - 40 : 180;
     svg.querySelectorAll(".tree.burning .flames").forEach(f => f.classList.add("hold"));
     const bolt = `M${tx + 30} 0 L${tx - 10} ${ty * 0.45} L${tx + 15} ${ty * 0.5} L${tx - 5} ${ty}`;
-    layer.innerHTML = `<rect class="flash" width="800" height="260" fill="#fff"/><path class="bolt" d="${bolt}" stroke="#fff6a8" stroke-width="5" fill="none" stroke-linejoin="round"/>`;
+    // in space it's a supernova: a blinding flash and a shockwave rippling out from the star
+    layer.innerHTML = BIOMES[state.biome]?.space
+      ? `<rect class="flash" width="800" height="260" fill="#ffe6f4"/><circle class="nova" cx="${tx}" cy="${ty}" r="10" fill="#fff3c4"/>
+        <circle class="nova ring" cx="${tx}" cy="${ty}" r="12" fill="none" stroke="#ff8a5a" stroke-width="2"/>`
+      : `<rect class="flash" width="800" height="260" fill="#fff"/><path class="bolt" d="${bolt}" stroke="#fff6a8" stroke-width="5" fill="none" stroke-linejoin="round"/>`;
     FX.tone([110, 82, 65], 0.25, "sawtooth", 0.08);
     setTimeout(() => svg.querySelectorAll(".flames.hold").forEach(f => f.classList.remove("hold")), 700);
     setTimeout(() => (layer.innerHTML = ""), 1400);
@@ -605,7 +709,7 @@ const Forest = (() => {
     }
     // show the flames that the rain is putting out
     const out = state.trees.filter(t => t.outDay === state.lastEvent.day);
-    const ghosts = out.map(t => { const p = pos(t); return `<g class="ghost-fire" transform="translate(${p.x} ${p.y}) scale(0.6)">${flames()}</g>`; }).join("");
+    const ghosts = out.map(t => { const p = pos(t); return `<g class="ghost-fire" transform="translate(${p.x} ${p.y}) scale(0.6)">${flames(BIOMES[t.biome]?.space)}</g>`; }).join("");
     layer.innerHTML = `<rect class="storm" width="800" height="260" fill="#2a3550"/>${ghosts}<g class="rain">${drops}</g>`;
     FX.tone([392, 330, 262], 0.2, "sine", 0.05);
     setTimeout(() => { layer.innerHTML = ""; done && done(); }, 3200);
@@ -651,7 +755,7 @@ const Forest = (() => {
       if (ev.type === "rain" && viewingNow) setTimeout(() => rain(svg, state), 400);
       if (ev.type === "complete") {
         const from = BIOMES[ev.from], to = BIOMES[ev.to];
-        setTimeout(() => FX.celebrate(`${from.icon} ${cap(from.name)} complete!`, `${FILL} study days grew it all. A new landscape appeared: the ${to.name} ${to.icon}`), 500);
+        setTimeout(() => FX.celebrate(`${from.icon} ${cap(from.name)} complete!`, `Studying every day and answer streaks filled it up. A new landscape appeared: the ${to.name} ${to.icon}`), 500);
       }
     }
   }
@@ -659,5 +763,8 @@ const Forest = (() => {
   /** True while the landscape is burning (used to celebrate the rain when studying resumes). */
   const isBurning = s => s && s.todayDate ? compute(s.days || {}, s.todayDate, s.rewards || []).fire : false;
 
-  return { compute, render, isBurning, earn, counts, rewardsFor, xpFor, biomeAt, BIOMES, RULES: { FILL, STORM, MISS_CLOUDS, GUST_RUN, XP_PER_TREE, XP_MAX, RARE_RUN, LEGEND_RUN, COOLDOWN_H } };
+  /** The landscape being grown right now, from home-page stats. */
+  const biomeNow = s => s && s.todayDate ? compute(s.days || {}, s.todayDate, s.rewards || []).biome : FIRST;
+
+  return { compute, render, isBurning, biomeNow, earn, counts, rewardsFor, xpFor, biomeAt, BIOMES, RULES: { FILL, STORM, MISS_CLOUDS, GUST_RUN, XP_PER_TREE, XP_MAX, RARE_RUN, LEGEND_RUN, COOLDOWN_H } };
 })();

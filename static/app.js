@@ -125,13 +125,16 @@ const App = (() => {
     if (!stats) return;
     const before = stats.today;
     const wasBurning = before === 0 && Forest.isBurning(stats);
+    const B = Forest.BIOMES[Forest.biomeNow(stats)] || Forest.BIOMES.forest;
     stats.today += n;
     if (stats.todayDate) stats.days = { ...stats.days, [stats.todayDate]: (stats.days?.[stats.todayDate] || 0) + n };
     if (before === 0) {
       stats.streak += 1;
+      const grown = `${B.space ? "a new star is lit ⭐" : `a new ${B.one} is planted 🌱`}`;
       setTimeout(() => wasBurning
-        ? FX.banner("🌧️ Rain!", "You put out the fire - check your landscape on Home")
-        : FX.banner(`🔥 Day ${stats.streak}!`, stats.streak === 1 ? "Streak started - a tree is planted 🌱" : "Streak extended - a new tree is planted 🌱"), 400);
+        ? (B.space ? FX.banner("✨ Stardust!", "Your stars stopped burning out - check your galaxy on Home")
+          : FX.banner("🌧️ Rain!", "You put out the fire - check your landscape on Home"))
+        : FX.banner(`🔥 Day ${stats.streak}!`, `${stats.streak === 1 ? "Streak started" : "Streak extended"} - ${grown}`), 400);
     }
     if (before < stats.dailyGoal && stats.today >= stats.dailyGoal) {
       setTimeout(() => FX.celebrate("Daily goal! 🎯", `${stats.dailyGoal} cards studied today`), 900);

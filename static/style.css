@@ -473,7 +473,7 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 /* ---------- fit-to-window questions + zoom */
 .q-card .q-prompt { min-height: 0; }
 /* Learn prompts read left-aligned, even when the deck's note type centers its cards */
-.q-card .q-prompt.card-content { text-align: left !important; }
+.q-card .q-prompt.card-content, .choice .card-content { text-align: left !important; }
 .q-card.split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 28px; align-items: start; }
 .q-card.split .q-prompt { margin-bottom: 0; }
 .q-card.split .choices { grid-template-columns: 1fr; gap: 10px; }
@@ -508,6 +508,18 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 .forest.biome-beach { background: #e8ce94; }
 .forest-svg .waves { animation: waves 3s ease-in-out infinite alternate; }
 @keyframes waves { to { translate: 14px 0; } }
+/* galaxy: twinkling stars, burnouts, supernovas and stardust */
+.forest.biome-galaxy { background: #403266; }
+.forest-svg .starfield .tw { animation: twinkle 2.4s ease-in-out infinite alternate; }
+@keyframes twinkle { to { opacity: .15; } }
+.forest-svg .flames.burnout { transform-box: fill-box; transform-origin: center; animation: burnout 1.1s ease-in-out infinite alternate; }
+@keyframes burnout { from { transform: scale(1); opacity: 1; } to { transform: scale(.75); opacity: .55; } }
+.forest-svg.biome-galaxy .smoke circle { fill: #ff4a2a; opacity: .14; }
+.forest-svg.biome-galaxy .storm { fill: #12081e; }
+.forest-svg.biome-galaxy .rain line { stroke: #fff3b0; stroke-width: 1.5; filter: drop-shadow(0 0 2px #fff3b0); }
+.forest-svg .nova { transform-box: fill-box; transform-origin: center; animation: nova 1.3s ease-out forwards; }
+.forest-svg .nova.ring { animation-duration: 1.6s; }
+@keyframes nova { from { transform: scale(.2); opacity: 1; } to { transform: scale(10); opacity: 0; } }
 
 /* Learn: "select all the ..." group questions */
 .q-prompt.group-q { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
