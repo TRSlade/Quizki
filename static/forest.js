@@ -12,6 +12,9 @@
      fire spreads every day you stay away. Study again and rain puts it out, leaving stumps that regrow first.
    - Hard-won rewards from answer streaks: fruit trees and animals that belong to the landscape they were
      earned in, so every biome gets its own.
+   - Arrange mode: drag anything to a new spot. Moves are saved with the collection (stats.layout) as
+     {"<landscape>:<item>": [x, y]}; anything never moved keeps its generated spot. Fire still spreads by the
+     generated spots, so moving a tree later never rewrites which ones burnt in the past.
    Everything is replayed from the study-day history + streak log, so it's always consistent. */
 const Forest = (() => {
   const DAY = 86400000;
@@ -280,9 +283,11 @@ const Forest = (() => {
   }
 
   let owned = null, weather = null, lastStats = null; // rewards log + current weather, loaded from stats
+  let layout = {}; // items the user moved (see Arrange mode)
   let queue = Promise.resolve();
   function useStats(s) {
     lastStats = s;
+    layout = s.layout = { ...(s.layout || {}) };
     owned = (s.rewards || []).slice();
     weather = s.todayDate ? compute(s.days || {}, s.todayDate, owned) : null;
   }
@@ -380,7 +385,8 @@ const Forest = (() => {
   /** Every plant shape, drawn standing on (0, 0). `c`: trunk, leaf, leaf2, alive. */
   const KINDS = {
     pine: c => `<rect x="-3" y="-14" width="6" height="14" fill="${c.trunk}"/>
-      <path d="M0 -70 L-20 -30 L20 -30 Z" fill="${c.leaf2}"/><path d="M0 -55 L-25 -14 L25 -14 Z" fill="${c.leaf}"/>`,
+      <path d="M0 -46 L-26 -12 L26 -12 Z" fill="${c.leaf}"/><path d="M0 -60 L-21 -28 L21 -28 Z" fill="${c.leaf2}"/>
+      <path d="M0 -73 L-15 -45 L15 -45 Z" fill="${c.leaf}"/>`,
     round: c => `<rect x="-3.5" y="-26" width="7" height="26" fill="${c.trunk}"/>
       <circle cx="0" cy="-42" r="22" fill="${c.leaf}"/><circle cx="-10" cy="-50" r="13" fill="${c.leaf2}"/>`,
     birch: c => `<rect x="-2.5" y="-34" width="5" height="34" fill="${c.alive ? "#e8e2d6" : c.trunk}"/>
@@ -434,8 +440,36 @@ const Forest = (() => {
     return out;
   }
 
+  /* ---- user-moved positions */
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const treeKey = t => `${t.land || 0}:t${t.id}`;
+  const rewardKey = (r, i, landK) => `${landK}:r${r.id ? String(r.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : `i${i}`}`;
+  const movedTo = key => { const v = layout[key]; return Array.isArray(v) && v.length === 2 ? v : null; };
+  /** How high / low each kind of thing may be dragged in a landscape. */
+  function yRange(kind, B) {
+    if (kind === "critter") return B.space ? [26, 255] : B.water ? [B.water[0] - 4, 255] : [150, 255];
+    return B.space ? [40, 205] : [140, 250];
+  }
+  /** Where a study-day plant stands: its generated spot unless the user moved it (size follows depth). */
+  function placeTree(t) {
+    const p = pos(t), m = movedTo(treeKey(t));
+    if (!m) return p;
+    const B = BIOMES[t.biome] || BIOMES[FIRST];
+    return { ...p, x: m[0], y: m[1], depth: B.space ? p.depth : 0.55 + clamp01((m[1] - 150) / 95) * 0.45 };
+  }
+  function placeBonus(r, i, j, landK) {
+    const p = bonusPos(r, j, landK), m = movedTo(rewardKey(r, i, landK));
+    if (!m) return p;
+    const B = BIOMES[biomeOfReward(r)] || BIOMES[FIRST], y = m[1];
+    if (r.kind === "tree") return { ...p, x: m[0], y, d: B.space ? p.d : clamp01((y - 155) / 90) };
+    // a critter dragged up into the sea / open space swims or flies there
+    return { ...p, x: m[0], y, swim: !!B.water && y < (B.space ? 200 : B.water[1] + 4) };
+  }
+  // what the Arrange-mode dragging needs to know about each movable thing
+  const dragAttrs = (key, kind, biome) => `data-key="${key}" data-kind="${kind}" data-biome="${biome}"`;
+
   function treeSvg(t, today, cls = "") {
-    const p = pos(t), B = BIOMES[t.biome] || BIOMES[FIRST];
+    const p = placeTree(t), B = BIOMES[t.biome] || BIOMES[FIRST], drag = dragAttrs(treeKey(t), "tree", t.biome);
     const s = [0.45, 0.65, 0.85, 1][stageOf(t, today)] * p.depth * 1.15;
     if (t.state === "stump") {
       // a burnt-out star: a dim, cold cinder waiting to be relit
@@ -444,7 +478,7 @@ const Forest = (() => {
         : CACTI.has(p.kind)
         ? `<rect x="-5" y="-6" width="10" height="6" rx="3" fill="#7d7a52"/>`
         : `<rect x="-5" y="-9" width="10" height="9" rx="2" fill="#6b4a2e"/><ellipse cx="0" cy="-9" rx="5" ry="2" fill="#a07850"/>`;
-      return `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})"><g class="tree stump ${cls}" data-id="${t.id}">${body}</g></g>`;
+      return `<g ${drag} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})"><g class="tree stump ${cls}" data-id="${t.id}">${body}</g></g>`;
     }
     const alive = t.state === "alive";
     let c;
@@ -464,7 +498,7 @@ const Forest = (() => {
     if (t.state === "burning") body += flames(B.space);
     // position + size live on the outer group; CSS animations (sprout) only touch the inner one, so a tree
     // always stands on its own base point
-    return `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})"><g class="tree ${t.state} ${cls}" data-id="${t.id}">${body}</g></g>`;
+    return `<g ${drag} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})"><g class="tree ${t.state} ${cls}" data-id="${t.id}">${body}</g></g>`;
   }
 
   // in space, "fire" is a star burning out: a swollen red glow that pulses as it dies
@@ -484,23 +518,23 @@ const Forest = (() => {
   }
   const earnedNote = r => `earned with a ${r.streak}-answer streak${r.date ? ` on ${r.date}` : ""}`;
 
-  function fruitTreeSvg(r, j, landK, fresh) {
-    const p = bonusPos(r, j, landK), f = FRUIT_INFO[r.type] || FRUIT_INFO.apple, shape = f.shape || "round";
+  function fruitTreeSvg(r, i, j, landK, fresh) {
+    const p = placeBonus(r, i, j, landK), f = FRUIT_INFO[r.type] || FRUIT_INFO.apple, shape = f.shape || "round";
     const fb = BIOMES[f.biome];
     const s = (fb.space ? 0.75 + ((p.d * 977) % 1) * 0.35 : 0.55 + p.d * 0.45) * 1.15;
     const crown = f.crown || (CACTI.has(shape) ? [`hsl(${fb.hue}, 36%, 34%)`, `hsl(${fb.hue}, 40%, 42%)`] : ["hsl(115,48%,34%)", "hsl(112,50%,42%)"]);
     let body = KINDS[shape]({ alive: true, trunk: "#7a4a25", leaf: crown[0], leaf2: crown[1] });
     if (shape === "round") body += `<circle cx="11" cy="-46" r="12" fill="${crown[1]}"/>`;
     body += dots(shape, f.fruit, CROWN[shape][1] - CROWN[shape][0] < 20 ? 4 : 7, 31 + j + landK * 977);
-    return `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})"><g class="tree bonus ${fresh ? "sprout" : ""}">
+    return `<g ${dragAttrs(rewardKey(r, i, landK), "fruit", f.biome)} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})"><g class="tree bonus ${fresh ? "sprout" : ""}">
       <title>${f.name}: ${earnedNote(r)}</title>${body}</g></g>`;
   }
 
-  function critterSvg(r, j, landK, fresh) {
-    const p = bonusPos(r, j, landK), tier = tierOf(r.type);
+  function critterSvg(r, i, j, landK, fresh) {
+    const p = placeBonus(r, i, j, landK), tier = tierOf(r.type);
     const size = tier === "legendary" ? 30 : tier === "rare" ? 25 : ["🐞", "🐌", "🐜", "🪲", "🦐", "🐚", "🌑"].includes(r.type) ? 15 : 20;
-    const depth = p.swim ? 0.8 : 0.75 + ((p.y - 205) / 48) * 0.35;
-    return `<g class="critter ${fresh ? "pop" : ""} ${tier}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
+    const depth = p.swim ? 0.8 : Math.max(0.6, 0.75 + ((p.y - 205) / 48) * 0.35);
+    return `<g class="critter ${fresh ? "pop" : ""} ${tier}" ${dragAttrs(rewardKey(r, i, landK), "critter", biomeOfReward(r) || FIRST)} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
       <title>${nameOf(r)}: ${earnedNote(r)}</title>
       <text font-size="${(size * depth).toFixed(1)}" text-anchor="middle" style="animation-delay:-${p.bob}s" ${p.flip ? `transform="scale(-1 1)"` : ""}>${r.type}</text></g>`;
   }
@@ -564,11 +598,11 @@ const Forest = (() => {
     const trees = land.trees;
     const fruitTrees = items.filter(x => x.r.kind === "tree").slice(-BONUS_SHOWN);
     const critters = items.filter(x => x.r.kind === "animal").slice(-BONUS_SHOWN);
-    const layered = trees.map(t => ({ y: pos(t).y, svg: () => treeSvg(t, today, opts.newId === t.id ? "sprout" : "") }))
-      .concat(fruitTrees.map(({ r, i, j }) => ({ y: bonusPos(r, j, land.k).y, svg: () => fruitTreeSvg(r, j, land.k, i >= freshFrom) })))
+    const layered = trees.map(t => ({ y: placeTree(t).y, svg: () => treeSvg(t, today, opts.newId === t.id ? "sprout" : "") }))
+      .concat(fruitTrees.map(({ r, i, j }) => ({ y: placeBonus(r, i, j, land.k).y, svg: () => fruitTreeSvg(r, i, j, land.k, i >= freshFrom) })))
       .sort((a, b) => a.y - b.y);
     // animals hide while the landscape burns and come back after the rain
-    const critterLayer = fire ? "" : critters.map(({ r, i, j }) => ({ y: bonusPos(r, j, land.k).y, svg: critterSvg(r, j, land.k, i >= freshFrom) }))
+    const critterLayer = fire ? "" : critters.map(({ r, i, j }) => ({ y: placeBonus(r, i, j, land.k).y, svg: critterSvg(r, i, j, land.k, i >= freshFrom) }))
       .sort((a, b) => a.y - b.y).map(x => x.svg).join("");
     const alive = trees.filter(t => t.state === "alive").length;
     const n = current ? state.clouds || 0 : 0, gloom = Math.min(n, STORM) / STORM;
@@ -686,7 +720,7 @@ const Forest = (() => {
   function lightning(svg, state) {
     const layer = svg.querySelector(".fx-layer");
     const target = state.trees.find(t => t.state === "burning");
-    const tx = target ? pos(target).x : 400, ty = target ? pos(target).y - 40 : 180;
+    const tx = target ? placeTree(target).x : 400, ty = target ? placeTree(target).y - 40 : 180;
     svg.querySelectorAll(".tree.burning .flames").forEach(f => f.classList.add("hold"));
     const bolt = `M${tx + 30} 0 L${tx - 10} ${ty * 0.45} L${tx + 15} ${ty * 0.5} L${tx - 5} ${ty}`;
     // in space it's a supernova: a blinding flash and a shockwave rippling out from the star
@@ -709,7 +743,7 @@ const Forest = (() => {
     }
     // show the flames that the rain is putting out
     const out = state.trees.filter(t => t.outDay === state.lastEvent.day);
-    const ghosts = out.map(t => { const p = pos(t); return `<g class="ghost-fire" transform="translate(${p.x} ${p.y}) scale(0.6)">${flames(BIOMES[t.biome]?.space)}</g>`; }).join("");
+    const ghosts = out.map(t => { const p = placeTree(t); return `<g class="ghost-fire" transform="translate(${p.x} ${p.y}) scale(0.6)">${flames(BIOMES[t.biome]?.space)}</g>`; }).join("");
     layer.innerHTML = `<rect class="storm" width="800" height="260" fill="#2a3550"/>${ghosts}<g class="rain">${drops}</g>`;
     FX.tone([392, 330, 262], 0.2, "sine", 0.05);
     setTimeout(() => { layer.innerHTML = ""; done && done(); }, 3200);
@@ -727,14 +761,74 @@ const Forest = (() => {
     const title = el.closest(".panel")?.querySelector("h2");
     if (title) title.textContent = `${B.icon} Your streak ${B.name}`;
     const here = sel === last;
-    el.innerHTML = `${tabs(state, sel)}<div class="forest biome-${land.biome}">${scene(state, land, items, here ? opts : {})}</div>
+    const tools = arranging
+      ? `<span class="muted arrange-hint">Drag anything to move it</span>
+         <button type="button" class="btn btn-sm btn-ghost" data-arr="reset" title="Put everything in this ${B.name} back where it grew">↺ Reset layout</button>
+         <button type="button" class="btn btn-sm btn-primary" data-arr="done">✓ Done</button>`
+      : `<button type="button" class="btn btn-sm btn-ghost" data-arr="on" title="Move your ${B.many}, ${B.prize[2]} and ${B.space ? "space friends" : "animals"} around">✋ Arrange</button>`;
+    el.innerHTML = `<div class="land-tools">${tabs(state, sel)}<span class="spacer"></span>${tools}</div>
+      <div class="forest biome-${land.biome}">${scene(state, land, items, here && !arranging ? opts : {})}</div>
       ${here ? caption(state, s, items) : doneCaption(land, items)}`;
     el.querySelectorAll(".land-tab").forEach(b => b.addEventListener("click", () => { viewK = +b.dataset.land; paint(el, s, state); }));
-    return el.querySelector("svg");
+    const svg = el.querySelector("svg");
+    el.querySelector('[data-arr="on"]')?.addEventListener("click", () => { arranging = true; paint(el, s, state); });
+    el.querySelector('[data-arr="done"]')?.addEventListener("click", () => { arranging = false; paint(el, s, state); });
+    el.querySelector('[data-arr="reset"]')?.addEventListener("click", () => {
+      for (const k of Object.keys(layout)) if (k.startsWith(`${land.k}:`)) delete layout[k];
+      saveLayout(); paint(el, s, state);
+    });
+    if (arranging) enableDrag(svg, () => paint(el, s, state));
+    return svg;
+  }
+
+  /* ---- Arrange mode: drag trees, fruit trees and animals around */
+  let arranging = false, layoutTimer = null;
+  function saveLayout() {
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(() => {
+      const snapshot = { ...layout };
+      queue = queue.then(() => App.api("PUT", "api/layout", { layout: snapshot })).catch(e => App.fail(e));
+    }, 300);
+  }
+  function enableDrag(svg, repaint) {
+    svg.classList.add("arranging");
+    const toSvg = e => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+    let drag = null;
+    svg.addEventListener("pointerdown", e => {
+      const g = e.target.closest("[data-key]");
+      if (!g || !svg.contains(g) || e.button > 0) return;
+      e.preventDefault();
+      const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)(.*)/.exec(g.getAttribute("transform") || "");
+      if (!m) return;
+      const at = toSvg(e), x = +m[1], y = +m[2];
+      drag = { g, x, y, x0: x, y0: y, dx: at.x - x, dy: at.y - y, rest: m[3], range: yRange(g.dataset.kind, BIOMES[g.dataset.biome] || BIOMES[FIRST]) };
+      g.parentNode.appendChild(g); // lift it above its neighbours while it moves
+      g.classList.add("dragging");
+      try { svg.setPointerCapture(e.pointerId); } catch (err) {} // keep getting moves even off the svg
+    });
+    svg.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const at = toSvg(e);
+      drag.x = Math.max(15, Math.min(785, at.x - drag.dx));
+      drag.y = Math.max(drag.range[0], Math.min(drag.range[1], at.y - drag.dy));
+      drag.g.setAttribute("transform", `translate(${drag.x.toFixed(1)} ${drag.y.toFixed(1)})${drag.rest}`);
+    });
+    const drop = () => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      d.g.classList.remove("dragging");
+      if (Math.abs(d.x - d.x0) + Math.abs(d.y - d.y0) < 1) return;
+      layout[d.g.dataset.key] = [Math.round(d.x * 10) / 10, Math.round(d.y * 10) / 10];
+      saveLayout();
+      repaint(); // re-sort what stands in front of what, and resize for the new depth
+    };
+    svg.addEventListener("pointerup", drop);
+    svg.addEventListener("pointercancel", drop);
   }
 
   /** Draw the landscape into `el` from home-page stats, playing any new event once. */
   function render(el, s) {
+    arranging = false; // coming back to the home page always starts locked
     useStats(s);
     const state = weather || compute(s.days || {}, s.todayDate, owned);
     const seen = getSeen();

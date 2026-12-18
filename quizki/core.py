@@ -80,6 +80,23 @@ ACTIVITY_KEY = "ankilearn_activity"
 REWARDS_KEY = "quizki_rewards"  # forest trees/animals earned with answer streaks
 REWARD_KINDS = {"tree", "animal", "gust", "xp"}  # gust = 10 right in a row (blows a storm cloud away); xp type = amount
 REWARDS_CAP = 5000
+LAYOUT_KEY = "quizki_layout"  # where the user dragged landscape items: {"<landscape>:<item>": [x, y]}
+LAYOUT_CAP = 6000
+LAYOUT_ITEM = re.compile(r"\d{1,4}:[A-Za-z0-9_-]{1,48}")
+
+
+def clean_layout(layout) -> dict:
+    """Keep only well-formed entries, with positions clamped to the 800x260 landscape."""
+    if not isinstance(layout, dict):
+        raise ValueError("bad layout")
+    out = {}
+    for k, v in layout.items():
+        if (isinstance(k, str) and LAYOUT_ITEM.fullmatch(k) and isinstance(v, (list, tuple)) and len(v) == 2
+                and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in v)):
+            out[k] = [round(min(800, max(0, float(v[0]))), 1), round(min(260, max(0, float(v[1]))), 1)]
+    if len(out) > LAYOUT_CAP:
+        raise ValueError("layout too big")
+    return out
 
 RATINGS = {
     1: CardAnswer.AGAIN,
@@ -326,6 +343,13 @@ class Engine:
             self.col.set_config(REWARDS_KEY, items)
             return len(items)
 
+    def save_layout(self, layout) -> int:
+        """Replace the saved landscape layout (items the user moved). Returns how many are placed."""
+        clean = clean_layout(layout)
+        with self.lock:
+            self.col.set_config(LAYOUT_KEY, clean)
+        return len(clean)
+
     # -- decks
     def deck_list(self) -> list[dict]:
         with self.lock:
@@ -548,6 +572,7 @@ class Engine:
                 "totalCards": col.card_count(),
                 "totalNotes": col.note_count(),
                 "rewards": col.get_config(REWARDS_KEY, []) or [],
+                "layout": col.get_config(LAYOUT_KEY, {}) or {},
             }
 
     # -- import / export

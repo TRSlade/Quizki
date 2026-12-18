@@ -161,6 +161,15 @@ def add_reward():
     return jsonify(ok=True, count=n)
 
 
+@app.put("/api/layout")
+def save_layout():
+    try:
+        n = engine.save_layout(body().get("layout", {}))
+    except ValueError:
+        return jsonify(error="That layout isn't valid."), 400
+    return jsonify(ok=True, count=n)
+
+
 # ---------------------------------------------------------------- spaced review
 
 @app.get("/api/decks/<int:did>/review")

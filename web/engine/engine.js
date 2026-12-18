@@ -347,6 +347,22 @@ const Engine = (() => {
     return items.length;
   }
 
+  /** Where the user dragged landscape items: {"<landscape>:<item>": [x, y]}, clamped to the 800x260 scene. */
+  function cleanLayout(layout) {
+    if (!layout || typeof layout !== "object" || Array.isArray(layout)) throw httpError(400, "That layout isn't valid.");
+    const out = {};
+    for (const [k, v] of Object.entries(layout))
+      if (/^\d{1,4}:[A-Za-z0-9_-]{1,48}$/.test(k) && Array.isArray(v) && v.length === 2 && v.every(n => typeof n === "number" && isFinite(n)))
+        out[k] = [Math.round(Math.min(800, Math.max(0, v[0])) * 10) / 10, Math.round(Math.min(260, Math.max(0, v[1])) * 10) / 10];
+    if (Object.keys(out).length > 6000) throw httpError(400, "That layout is too big.");
+    return out;
+  }
+  function saveLayout(layout) {
+    const clean = cleanLayout(layout);
+    Store.putMeta("layout", clean);
+    return Object.keys(clean).length;
+  }
+
   function saveLearn(did, state, answered) {
     Store.putMeta("learn", { ...(col.meta.learn || {}), [did]: state || {} });
     if (answered) logActivity(answered);
@@ -378,7 +394,7 @@ const Engine = (() => {
     const last = col.meta.lastBackup || 0;
     const backupDue = keys.length >= 3 && Date.now() - last > 14 * 86400 * 1000;
     return { days, streak, bestStreak: best, today: days[todayKey] || 0, todayDate: todayKey,
-      dailyGoal: col.meta.dailyGoal || 30, totalCards: col.cards.size, totalNotes: col.notes.size, rewards: col.meta.rewards || [], backupDue, lastBackup: last || null };
+      dailyGoal: col.meta.dailyGoal || 30, totalCards: col.cards.size, totalNotes: col.notes.size, rewards: col.meta.rewards || [], layout: col.meta.layout || {}, backupDue, lastBackup: last || null };
   }
 
   /* ---------------------------------------------------------------- media */
@@ -398,7 +414,7 @@ const Engine = (() => {
 
   return {
     ready, deckList, createDeck, renameDeck, deleteDeck, addNote, deckNotes, updateNote, deleteNote, studyItems,
-    nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
+    nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, saveLayout, cleanLayout, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
     httpError, notetypes: () => [...col.notetypes.values()],
     learnState: did => (col.meta.learn || {})[did] || {},
   };

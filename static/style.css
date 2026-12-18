@@ -520,6 +520,15 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 .forest-svg .nova { transform-box: fill-box; transform-origin: center; animation: nova 1.3s ease-out forwards; }
 .forest-svg .nova.ring { animation-duration: 1.6s; }
 @keyframes nova { from { transform: scale(.2); opacity: 1; } to { transform: scale(10); opacity: 0; } }
+/* Arrange mode: drag landscape items around */
+.land-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.land-tools .land-tabs { margin-bottom: 0; }
+.land-tools .arrange-hint { font-size: .85rem; }
+.forest-svg.arranging { touch-action: none; outline: 3px dashed var(--primary); outline-offset: -3px; }
+.forest-svg.arranging [data-key] { cursor: grab; }
+.forest-svg.arranging .dragging { cursor: grabbing; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .35)); }
+.forest-svg.arranging .clouds, .forest-svg.arranging .fx-layer, .forest-svg.arranging .birds, .forest-svg.arranging .smoke { pointer-events: none; }
+.forest-svg.arranging .critter text { animation: none; }
 
 /* Learn: "select all the ..." group questions */
 .q-prompt.group-q { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
