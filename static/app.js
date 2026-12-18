@@ -60,7 +60,11 @@ const App = (() => {
 
   /* field HTML <-> display HTML (Anki stores bare media filenames) */
   // media URLs are relative ("media/x.png") so the app also works from a sub-folder on the web
-  const toDisplay = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])(?![a-z][a-z0-9+.-]*:|\/|media\/)([^"']+)\2/gi, (m, a, q, f) => `${a}${q}media/${f}${q}`);
+  /** Card HTML from imported decks can be broken (a stray </div>, an unclosed <table>). Pasted into one of our
+   *  templates as-is, it would close our own elements early. Let the browser parse it on its own and
+   *  re-serialize it: stray closing tags are dropped and open ones are closed. */
+  const tidy = s => { const t = document.createElement("template"); t.innerHTML = String(s ?? ""); return t.innerHTML; };
+  const toDisplay = s => tidy(s).replace(/(<img[^>]*\ssrc=)(["'])(?![a-z][a-z0-9+.-]*:|\/|media\/)([^"']+)\2/gi, (m, a, q, f) => `${a}${q}media/${f}${q}`);
   const unurl = f => { try { return decodeURIComponent(f); } catch (e) { return f; } };
   const toStore = s => String(s || "").replace(/(<img[^>]*\ssrc=)(["'])\/?media\/([^"']+)\2/gi, (m, a, q, f) => `${a}${q}${unurl(f)}${q}`)
     .replace(/<br>$/, "").replace(/^(<br\s*\/?>|\s|&nbsp;)+$/i, "");
@@ -1005,7 +1009,7 @@ const App = (() => {
 
   return {
     api, esc, h, shuffle, plural, toast, fail, modal, confirmBox, route, onKey, go, render, boot, deckInfo,
-    bumpToday, refreshStats, pref, setPref, toDisplay, nt, reloadNotetypeCss,
+    bumpToday, refreshStats, pref, setPref, toDisplay, tidy, nt, reloadNotetypeCss,
     get stats() { return stats; },
   };
 })();

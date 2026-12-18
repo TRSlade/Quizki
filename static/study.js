@@ -1,6 +1,8 @@
 /* Study modes: Learn (Quizlet-style), Flashcards, Spaced review (Anki scheduler), Match. */
 (() => {
-  const { api, esc, h, shuffle, plural, toast, fail, modal, route, onKey, go, deckInfo, nt } = App;
+  const { api, esc, h, shuffle, plural, toast, fail, modal, route, onKey, go, deckInfo, nt, tidy } = App;
+  // repair broken card HTML from imported decks before it goes into our templates (see App.tidy)
+  const tidyItems = data => { for (const it of data.items || []) { it.front = tidy(it.front); it.back = tidy(it.back); } return data; };
   const view = document.getElementById("view");
 
   const studyTop = (d, title, right = "") => h(`<div class="study-top">
@@ -194,7 +196,7 @@
 
   route("/deck/:id/learn", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items, learn } = await api("GET", `api/decks/${id}/items`);
+    const { items, learn } = tidyItems(await api("GET", `api/decks/${id}/items`));
     if (items.length < 2) return notEnough(d, 2, "Learn mode");
 
     const st = { levels: { ...(learn.levels || {}) }, opts: { ...DEFAULT_OPTS, ...(learn.opts || {}) }, rounds: learn.rounds || 0 };
@@ -728,7 +730,7 @@
   /* ================================================================ FLASHCARDS */
   route("/deck/:id/flashcards", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = await api("GET", `api/decks/${id}/items`);
+    const { items } = tidyItems(await api("GET", `api/decks/${id}/items`));
     if (!items.length) return notEnough(d, 1, "Flashcards");
 
     let shuffled = App.pref("al-fc-shuffle", "0") === "1";
@@ -878,6 +880,8 @@
     async function load() {
       clearTimeout(refreshTimer);
       cur = await api("GET", `api/decks/${id}/review`);
+      if (cur.question != null) cur.question = tidy(cur.question);
+      if (cur.answer != null) cur.answer = tidy(cur.answer);
       revealed = false;
       stage.innerHTML = "";
       top.querySelector("#undo").disabled = !answeredAny;
@@ -966,7 +970,7 @@
   /* ================================================================ MATCH */
   route("/deck/:id/match", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = await api("GET", `api/decks/${id}/items`);
+    const { items } = tidyItems(await api("GET", `api/decks/${id}/items`));
     const usable = [];
     const seen = new Set();
     for (const it of shuffle(items)) {
