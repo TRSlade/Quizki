@@ -240,6 +240,14 @@ def import_apkg():
         tmp.unlink(missing_ok=True)
 
 
+@app.get("/api/export")
+def export_backup():
+    from datetime import date
+    tmp = Path(tempfile.mkdtemp()) / f"Quizki backup {date.today().isoformat()}.apkg"
+    engine.export_backup(str(tmp))
+    return send_file(tmp, as_attachment=True, download_name=tmp.name)
+
+
 @app.get("/api/decks/<int:did>/export")
 def export_apkg(did):
     name = engine.col.decks.name(did).replace("::", " - ")

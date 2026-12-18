@@ -56,6 +56,10 @@ const Apkg = (() => {
       if (zip.file("collection.colpkg") || zip.file("meta")) throw new Error("That file doesn't look like an Anki deck. Export decks from Anki as .apkg.");
       throw new Error("That file doesn't look like an Anki deck package (.apkg).");
     }
+    // Quizki's own progress (Learn, study days, landscapes) travels in quizki.json; older web backups kept it in conf
+    let quizki = {};
+    const qf = zip.file("quizki.json");
+    if (qf) try { const x = JSON.parse(await qf.async("string")); for (const k of ["learn", "activity", "rewards", "layout"]) if (x && x[k]) quizki[k] = x[k]; } catch (e) {}
     const SQL = await sql(base);
     const db = new SQL.Database(bytes);
     try {
@@ -89,7 +93,7 @@ const Apkg = (() => {
       const notes = rows(db, "select id, guid, mid, mod, tags, flds from notes");
       const cards = rows(db, "select id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left, odue, odid from cards");
       const revlog = tables.has("revlog") ? rows(db, "select id, cid, ease, ivl, lastIvl, factor, time, type from revlog") : [];
-      return { zip, crt, notetypes, decks, notes, cards, revlog, extra };
+      return { zip, crt, notetypes, decks, notes, cards, revlog, extra: { ...extra, ...quizki } };
     } finally { db.close(); }
   }
 
@@ -366,6 +370,20 @@ const Apkg = (() => {
       map[i++] = rec.name;
     }
     zip.file("media", JSON.stringify(map));
+    if (did == null) {
+      // a full backup also carries Quizki's progress, in a form the desktop app can match up by deck name / note guid
+      const learn = col.meta.learn || {}, deckNames = {}, cardKeys = {};
+      for (const [k, st] of Object.entries(learn)) {
+        const d = col.decks.get(+k);
+        if (d) deckNames[k] = d.name;
+        for (const cid of Object.keys((st && st.levels) || {})) {
+          const c = col.cards.get(+cid), n = c && col.notes.get(c.nid);
+          if (n) cardKeys[cid] = [n.guid, c.ord];
+        }
+      }
+      zip.file("quizki.json", JSON.stringify({ v: 1, learn, deckNames, cardKeys, activity: col.meta.activity || {},
+        rewards: col.meta.rewards || [], layout: col.meta.layout || {} }));
+    }
     return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
   }
 

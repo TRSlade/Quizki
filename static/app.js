@@ -865,10 +865,10 @@ const App = (() => {
         </div>
         ${s.web ? `<div class="panel"><h2>💾 Your data</h2>
           <p class="muted">Your decks and progress are saved in this browser on this device${s.usage ? ` (${(s.usage / 1048576).toFixed(1)} MB)` : ""}.
-          They don't move to your other devices, and clearing this site's data in your browser settings deletes them.</p>
+          Clearing this site's data in your browser settings deletes them, so keep a backup or move them to another device below.</p>
           <div class="opt-group">
             <div class="row"><a class="btn btn-primary" id="backup" href="api/export">⬇ Download a backup (.apkg)</a></div>
-            <p class="muted" style="font-size:.9rem;margin:0">A backup holds all your decks, images and review progress. To restore it, or to move to another device, use <b>Import from Anki</b> there.
+            <p class="muted" style="font-size:.9rem;margin:0">A backup holds all your decks, images and progress. To restore it, use <b>Import</b> there.
             The desktop Quizki app and Anki open it too.</p>
             <div class="row"><button class="btn" id="imp">⬆ Import an Anki deck or backup (.apkg)</button></div>
             ${/iPhone|iPad|iPod/.test(navigator.userAgent) ? `<p class="muted" style="font-size:.9rem;margin:0"><b>On iPhone or iPad:</b> tap Share → <b>Add to Home Screen</b> and open Quizki from there. Safari may delete data from websites you haven't opened in a week; the home screen app keeps it.</p>` : ""}
@@ -877,6 +877,13 @@ const App = (() => {
           <p class="muted">Sync with the same free account the Anki apps use (AnkiWeb, AnkiDroid, AnkiMobile).</p>
           <div id="syncBox"></div>
         </div>`}
+        <div class="panel"><h2>📲 Move to another device</h2>
+          <p class="muted">Copy all your decks, images and progress (Learn, your streak, your landscapes) straight to another phone or computer. Open Quizki on both, then:</p>
+          <div class="opt-group">
+            <div class="row"><button class="btn btn-primary" id="xSend">Send to another device</button><button class="btn" id="xRecv">Receive from another device</button></div>
+            <p class="muted" style="font-size:.9rem;margin:0">The sender shows a QR code to scan. Receiving adds everything to what's already there; nothing gets deleted.</p>
+          </div>
+        </div>
         ${s.web ? "" : `<div class="panel"><h2>Import & files</h2>
           <div class="opt-group">
             <div class="row"><button class="btn" id="imp">⬆ Import an Anki deck (.apkg)</button></div>
@@ -913,6 +920,8 @@ const App = (() => {
     view.querySelector("#anim").onchange = e => { setPref("al-anim", e.target.checked ? "1" : "0"); if (e.target.checked) FX.burst(innerWidth / 2, innerHeight / 2, 40); };
     view.querySelector("#goal").onchange = async e => { await api("PUT", "api/settings", { dailyGoal: +e.target.value || 30 }); toast("Daily goal saved"); refreshStats(); };
     view.querySelector("#imp").onclick = importDialog;
+    view.querySelector("#xSend").onclick = () => Transfer.send();
+    view.querySelector("#xRecv").onclick = () => Transfer.receive();
     if (s.web) {
       view.querySelector("#backup").addEventListener("click", () => toast("Preparing your backup... check your downloads"));
       return;

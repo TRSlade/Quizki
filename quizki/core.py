@@ -12,9 +12,12 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
+import tempfile
 import threading
 import time
+import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -83,6 +86,49 @@ REWARDS_CAP = 5000
 LAYOUT_KEY = "quizki_layout"  # where the user dragged landscape items: {"<landscape>:<item>": [x, y]}
 LAYOUT_CAP = 6000
 LAYOUT_ITEM = re.compile(r"\d{1,4}:[A-Za-z0-9_-]{1,48}")
+# Quizki's own progress (Learn, study days, landscapes) rides along inside backups in this file, because an
+# .apkg's collection config doesn't survive Anki's exporter. Older web backups kept it in collection.anki2's conf.
+EXTRAS_FILE = "quizki.json"
+DAY_KEY = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def trim_rewards(items: list) -> list:
+    """Keep the rewards log under REWARDS_CAP: forget the oldest gusts first, then fold old sunshine together."""
+    while len(items) > REWARDS_CAP:
+        i = next((k for k, r in enumerate(items) if r.get("kind") == "gust"), None)
+        xs = [k for k, r in enumerate(items) if r.get("kind") == "xp"][:2]
+        if i is None and len(xs) == 2:
+            a, b = items[xs[0]], items.pop(xs[1])
+            a["type"] = str(int(a.get("type") or 0) + int(b.get("type") or 0))
+        else:
+            items.pop(i or 0)
+    return items
+
+
+def read_extras(path: str) -> dict:
+    """Quizki progress stored in a backup, or {} for a plain Anki deck."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            if EXTRAS_FILE in names:
+                data = json.loads(z.read(EXTRAS_FILE).decode("utf-8"))
+                return data if isinstance(data, dict) else {}
+            if "collection.anki2" not in names:
+                return {}
+            tmp = Path(tempfile.mkdtemp()) / "c.anki2"
+            tmp.write_bytes(z.read("collection.anki2"))
+        try:
+            db = sqlite3.connect(tmp)
+            try:
+                conf = json.loads(db.execute("select conf from col").fetchone()[0] or "{}")
+            finally:
+                db.close()
+        finally:
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+        return {"learn": conf.get(LEARN_KEY), "activity": conf.get(ACTIVITY_KEY), "rewards": conf.get(REWARDS_KEY),
+                "layout": conf.get(LAYOUT_KEY)}
+    except (zipfile.BadZipFile, sqlite3.Error, ValueError, TypeError, KeyError, OSError):
+        return {}
 
 
 def clean_layout(layout) -> dict:
@@ -332,15 +378,7 @@ class Engine:
             items = list(self.col.get_config(REWARDS_KEY, []) or [])
             items.append({"kind": kind, "type": typ, "streak": max(0, int(streak)),
                           "date": self.today().isoformat(), "id": f"{int(time.time() * 1000)}-{len(items)}"})
-            while len(items) > REWARDS_CAP:  # forget the oldest gusts first, then fold old sunshine together
-                i = next((k for k, r in enumerate(items) if r.get("kind") == "gust"), None)
-                xs = [k for k, r in enumerate(items) if r.get("kind") == "xp"][:2]
-                if i is None and len(xs) == 2:
-                    a, b = items[xs[0]], items.pop(xs[1])
-                    a["type"] = str(int(a.get("type") or 0) + int(b.get("type") or 0))
-                else:
-                    items.pop(i or 0)
-            self.col.set_config(REWARDS_KEY, items)
+            self.col.set_config(REWARDS_KEY, trim_rewards(items))
             return len(items)
 
     def save_layout(self, layout) -> int:
@@ -584,6 +622,8 @@ class Engine:
                 options=ImportAnkiPackageOptions(with_scheduling=not shared, with_deck_configs=not shared, merge_notetypes=True),
             )
             out = self.col.import_anki_package(req)
+            if not shared:
+                self.merge_extras(read_extras(path))
             log = out.log
             nids = [n.id.nid for n in list(log.new) + list(log.updated) + list(log.duplicate)]
             decks: set[str] = set()
@@ -592,6 +632,89 @@ class Engine:
                 for did in self.col.db.list(f"select distinct did from cards where nid in ({','.join('?' * len(chunk))})", *chunk):
                     decks.add(self.col.decks.name(did))
             return {"new": len(log.new), "updated": len(log.updated), "duplicate": len(log.duplicate), "decks": sorted(decks)}
+
+    def merge_extras(self, ex: dict) -> None:
+        """Fold Quizki progress from a backup into this collection; nothing here is ever lost."""
+        col = self.col
+        act = ex.get("activity")
+        if isinstance(act, dict):
+            mine = col.get_config(ACTIVITY_KEY, {}) or {}
+            for k, v in act.items():
+                if isinstance(k, str) and DAY_KEY.fullmatch(k) and isinstance(v, (int, float)):
+                    mine[k] = max(int(mine.get(k, 0) or 0), int(v))
+            col.set_config(ACTIVITY_KEY, mine)
+        rewards = ex.get("rewards")
+        if isinstance(rewards, list) and rewards:
+            items = list(col.get_config(REWARDS_KEY, []) or [])
+            have = {r.get("id") for r in items}
+            for r in rewards:
+                if (isinstance(r, dict) and r.get("kind") in REWARD_KINDS and isinstance(r.get("type"), str)
+                        and len(r["type"]) <= 16 and r.get("id") not in have):
+                    have.add(r.get("id"))
+                    items.append({"kind": r["kind"], "type": r["type"], "streak": int(r.get("streak") or 0),
+                                  "date": str(r.get("date") or "")[:10], "id": str(r.get("id") or time.time())})
+            items.sort(key=lambda r: r.get("date") or "")
+            col.set_config(REWARDS_KEY, trim_rewards(items))
+        layout = ex.get("layout")
+        if isinstance(layout, dict) and layout:
+            try:  # spots already set on this device win
+                col.set_config(LAYOUT_KEY, clean_layout({**layout, **(col.get_config(LAYOUT_KEY, {}) or {})}))
+            except ValueError:
+                pass
+        learn = ex.get("learn")
+        if isinstance(learn, dict) and learn:
+            names, keys = ex.get("deckNames") or {}, ex.get("cardKeys") or {}
+            mine = col.get_config(LEARN_KEY, {}) or {}
+            for k, st in learn.items():
+                if not isinstance(st, dict):
+                    continue
+                # decks and cards may have new ids here: find them by deck name / note guid + card number
+                did = col.decks.id_for_name(names[k]) if isinstance(names.get(k), str) else None
+                if did is None and str(k).isdigit() and col.decks.get(int(k), default=False):
+                    did = int(k)
+                if did is None:
+                    continue
+                levels = {}
+                for cid, lv in (st.get("levels") or {}).items():
+                    key = keys.get(cid)
+                    local = (col.db.scalar("select c.id from cards c join notes n on n.id = c.nid where n.guid = ? and c.ord = ?", key[0], key[1])
+                             if isinstance(key, list) and len(key) == 2 else
+                             col.db.scalar("select id from cards where id = ?", int(cid)) if str(cid).isdigit() else None)
+                    if local:
+                        levels[str(local)] = lv
+                if len(levels) > len((mine.get(str(did)) or {}).get("levels") or {}):
+                    mine[str(did)] = {**st, "levels": levels}
+            col.set_config(LEARN_KEY, mine)
+
+    def extras(self) -> dict:
+        """Everything Quizki-specific, for a full backup (see EXTRAS_FILE)."""
+        col = self.col
+        learn = col.get_config(LEARN_KEY, {}) or {}
+        names, keys = {}, {}
+        for did, st in learn.items():
+            d = col.decks.get(int(did), default=False) if str(did).isdigit() else None
+            if d:
+                names[did] = d["name"]
+            cids = [int(c) for c in ((st or {}).get("levels") or {}) if str(c).isdigit()]
+            for i in range(0, len(cids), 500):
+                chunk = cids[i:i + 500]
+                for cid, guid, ord_ in col.db.all(f"select c.id, n.guid, c.ord from cards c join notes n on n.id = c.nid where c.id in ({','.join('?' * len(chunk))})", *chunk):
+                    keys[str(cid)] = [guid, ord_]
+        return {"v": 1, "learn": learn, "deckNames": names, "cardKeys": keys,
+                "activity": col.get_config(ACTIVITY_KEY, {}) or {}, "rewards": col.get_config(REWARDS_KEY, []) or [],
+                "layout": col.get_config(LAYOUT_KEY, {}) or {}}
+
+    def export_backup(self, path: str) -> None:
+        """Every deck with its media and scheduling, plus Quizki's own progress: a full move to another device."""
+        with self.lock:
+            self.col.export_anki_package(
+                out_path=path,
+                options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True),
+                limit=None,
+            )
+            extras = self.extras()
+        with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(EXTRAS_FILE, json.dumps(extras))
 
     def export_apkg(self, did: int, path: str, scheduling: bool = True) -> None:
         with self.lock:
