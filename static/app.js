@@ -1060,7 +1060,7 @@ const App = (() => {
 
   return {
     api, esc, h, shuffle, plural, toast, fail, modal, confirmBox, route, onKey, go, render, boot, deckInfo,
-    bumpToday, refreshStats, pref, setPref, toDisplay, tidy, nt, starHtml, paintStar, setStar, starredOnly, reloadNotetypeCss,
+    bumpToday, refreshStats, pref, setPref, toDisplay, tidy, nt, starHtml, paintStar, setStar, starredOnly, setStarredOnly, reloadNotetypeCss,
     get stats() { return stats; },
   };
 })();

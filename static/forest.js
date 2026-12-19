@@ -544,9 +544,23 @@ const Forest = (() => {
     if (x + dx > 780 || x + dx < 20) dx = -dx; // turn back before the edge of the scene
     const t = (e === "🐌" ? 40 : swim ? 26 : 18) + g() * 16;
     // emoji animals face left: face right (-1) while walking right
-    const vars = `--dx:${dx.toFixed(1)}px;--f:${dx > 0 ? -1 : 1};--t:${t.toFixed(1)}s;--d:-${(g() * t).toFixed(1)}s`;
+    const vars = `--dx:${dx.toFixed(1)}px;--f:${dx > 0 ? -1 : 1};--t:${t.toFixed(1)}s`;
     return `<g class="roam" style="${vars}"><g class="${!swim && GRAZERS.has(e) ? "graze" : "amble"}"><text ${font}>${e}</text></g></g>`;
   }
+
+  /* Only a couple of animals roam at once (a whole herd moving looks busy): every so often, if fewer than
+     MAX_ROAMING are out walking, a random one that's standing still sets off on one walk (.go) and comes back. */
+  const MAX_ROAMING = 2;
+  setInterval(() => {
+    if (document.hidden) return;
+    const all = [...document.querySelectorAll(".forest-svg:not(.arranging) .roam")];
+    const idle = all.filter(r => !r.classList.contains("go"));
+    if (all.length - idle.length >= MAX_ROAMING || !idle.length || Math.random() < 0.4) return;
+    idle[Math.floor(Math.random() * idle.length)].classList.add("go");
+  }, 2500);
+  document.addEventListener("animationend", e => {
+    if (e.animationName === "roam") e.target.classList.remove("go");
+  });
 
   function critterSvg(r, i, j, landK, fresh) {
     const p = placeBonus(r, i, j, landK), tier = tierOf(r.type);

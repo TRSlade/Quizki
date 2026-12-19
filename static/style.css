@@ -529,21 +529,24 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 .forest-svg.arranging .dragging { cursor: grabbing; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .35)); }
 .forest-svg.arranging .clouds, .forest-svg.arranging .fx-layer, .forest-svg.arranging .birds, .forest-svg.arranging .smoke { pointer-events: none; }
 .forest-svg.arranging .critter text { animation: none; }
-/* roaming animals (see walker() in forest.js): walk out, stop (graze), turn, walk back, stop (graze) */
-.forest-svg .roam { transform-box: fill-box; transform-origin: center; animation: roam var(--t) ease-in-out var(--d) infinite; }
+/* roaming animals (see walker() in forest.js): they stand still until the scheduler there gives one .go, then it
+   walks out, stops (grazes), turns, walks back and stops (grazes) once. Only a couple are out at a time. */
+.forest-svg .roam { transform-box: fill-box; transform-origin: center; }
+.forest-svg .roam.go { animation: roam var(--t) ease-in-out 1; }
 @keyframes roam {
   0% { transform: translateX(0) scaleX(var(--f)); }
   35%, 50% { transform: translateX(var(--dx)) scaleX(var(--f)); }
   50.01% { transform: translateX(var(--dx)) scaleX(calc(var(--f) * -1)); }
   85%, 100% { transform: translateX(0) scaleX(calc(var(--f) * -1)); }
 }
-.forest-svg .graze { transform-box: fill-box; transform-origin: 50% 100%; animation: graze var(--t) linear var(--d) infinite; }
+.forest-svg .graze { transform-box: fill-box; transform-origin: 50% 100%; }
+.forest-svg .roam.go .graze { animation: graze var(--t) linear 1; }
 @keyframes graze {
   0%, 37%, 49%, 87%, 99%, 100% { transform: none; }
   39%, 45%, 89%, 95% { transform: rotate(-16deg); }
   42%, 92% { transform: rotate(-9deg); }
 }
-.forest-svg.arranging .roam, .forest-svg.arranging .graze { animation: none; }
+.forest-svg.arranging .roam.go, .forest-svg.arranging .roam.go .graze { animation: none; }
 
 /* Learn: "select all the ..." group questions */
 .q-prompt.group-q { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
@@ -580,3 +583,4 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 label.check.star-only { display: inline-flex; margin-top: 18px; padding: 8px 14px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); font-weight: 600; }
 label.check.star-only[hidden] { display: none; }
 label.check.star-only + .modes { margin-top: 12px; }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }

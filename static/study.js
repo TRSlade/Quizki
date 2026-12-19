@@ -723,7 +723,12 @@
       onKey(null);
     }
 
-    top.querySelector("#opts").onclick = () => modal(`<h2>Learn options</h2>
+    let starChanged = false;
+    top.querySelector("#opts").onclick = () => { const nStar = items.filter(it => it.starred).length; return modal(`<h2>Learn options</h2>
+      <div class="opt-group"><b>Cards to study</b><div class="seg" data-k="starred">
+        <button data-v="all">All cards (${items.length})</button><button data-v="star" ${nStar ? "" : "disabled"}>⭐ Starred only (${nStar})</button></div>
+        <small class="muted">${nStar ? "Starred only asks just the cards you starred; wrong answer choices still come from the whole deck. This is the same switch as on the deck page."
+          : "Star cards with ☆ on a question or on the deck page, then come back here to study just those."}</small></div>
       <div class="opt-group"><b>Question types</b><div class="seg" data-k="types">
         <button data-v="mixed">Multiple choice → Written</button><button data-v="mc">Multiple choice only</button><button data-v="written">Written only</button></div></div>
       <div class="opt-group"><b>Answer with</b><div class="seg" data-k="dir">
@@ -744,12 +749,29 @@
       (box, close) => {
         box.querySelectorAll(".seg").forEach(seg => {
           const k = seg.dataset.k;
+          if (k === "starred") { // a per-deck setting shared with the deck page, not one of Learn's own options
+            const paintStar = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.v === "star") === (!!starred)));
+            const was = !!starred;
+            paintStar();
+            seg.onclick = e => {
+              const b = e.target.closest("button"); if (!b || b.disabled) return;
+              const on = b.dataset.v === "star";
+              App.setStarredOnly(id, on);
+              starChanged = on !== was;
+              seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+            };
+            return;
+          }
           const paint = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", String(st.opts[k]) === b.dataset.v));
           paint();
           seg.onclick = e => { const v = e.target.closest("button")?.dataset.v; if (!v) return; st.opts[k] = k === "roundSize" ? +v : v; paint(); save(); };
         });
         box.querySelector("#reset").onclick = () => { st.levels = {}; st.rounds = 0; save(); close("reset"); };
-      }).then(() => { round = null; startRound(); });
+      }).then(() => {
+        // switching between all / starred cards starts Learn over with the new set (progress is kept)
+        if (starChanged) { starChanged = false; return App.render(); } // re-runs Learn; its cleanup saves progress first
+        round = null; startRound();
+      }); };
 
     startRound();
     return () => { onKey(null); if (unsaved) { clearTimeout(saveTimer); api("PUT", `api/decks/${id}/learn`, { state: st }).catch(() => {}); } flushActivity(); };
