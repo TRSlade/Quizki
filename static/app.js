@@ -24,6 +24,20 @@ const App = (() => {
   const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
+  /* ---- starred cards ("study starred only"). A star is Anki's "marked" tag on the note. */
+  const isStarredTags = tags => (Array.isArray(tags) ? tags : String(tags || "").split(/\s+/)).some(t => t.toLowerCase() === "marked");
+  const starHtml = on => `<button type="button" class="star-btn ${on ? "on" : ""}" aria-pressed="${on}" title="${on ? "Starred: tap to unstar" : "Star this card to study it later"}">${on ? "★" : "☆"}</button>`;
+  function paintStar(btn, on) {
+    btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on); btn.textContent = on ? "★" : "☆";
+    btn.title = on ? "Starred: tap to unstar" : "Star this card to study it later";
+  }
+  /** Save a star; resolves true if it stuck. */
+  async function setStar(nid, on) {
+    try { await api("PUT", `api/notes/${nid}/star`, { starred: on }); return true; } catch (e) { fail(e); return false; }
+  }
+  const starredOnly = did => pref(`al-starred-${did}`, "0") === "1";
+  const setStarredOnly = (did, on) => setPref(`al-starred-${did}`, on ? "1" : "0");
+
   function toast(msg, err = false) {
     const el = h(`<div class="toast ${err ? "err" : ""}">${esc(msg)}</div>`);
     document.getElementById("toasts").appendChild(el);
@@ -496,13 +510,17 @@ const App = (() => {
           <button class="btn btn-sm" id="more">⋯ More</button>
         </div>
       </div>
+      <label class="check star-only" id="soWrap" title="Learn, Flashcards and Match use only the cards you starred"><input type="checkbox" id="so" ${starredOnly(id) ? "checked" : ""}>
+        <span>⭐ Study only my starred cards (<span class="sc"></span>)</span></label>
       <div class="modes">
         <a class="mode feature" href="#/deck/${id}/learn"><span class="ico">🎯</span><b>Learn</b><small>Multiple choice → typing, until you master it</small></a>
         <a class="mode" href="#/deck/${id}/flashcards"><span class="ico">🃏</span><b>Flashcards</b><small>Flip through and sort what you know</small></a>
         <a class="mode" href="#/deck/${id}/review"><span class="ico">🧠</span><b>Spaced review</b><small>${dueN ? `${dueN} due · smart scheduling` : "All caught up!"}</small></a>
         <a class="mode" href="#/deck/${id}/match"><span class="ico">⚡</span><b>Match</b><small>Race the clock pairing cards</small></a>
       </div>
-      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Cards in this deck (${notes.length})</h2><span class="spacer"></span>
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Cards in this deck (${notes.length})</h2>
+        <div class="seg" id="starFilter"><button data-v="all" class="on">All</button><button data-v="star">⭐ Starred (<span class="sc"></span>)</button></div>
+        <span class="spacer"></span>
         <input class="input" id="filter" placeholder="🔍 Search cards" style="max-width:260px;padding:8px 12px"></div>
       <div class="term-list" id="terms"></div>
     </div>`));
@@ -513,10 +531,18 @@ const App = (() => {
       const basic = n.fields.length === 2 && !n.cloze;
       const el = basic
         ? h(`<div class="term"><div class="f card-content ${nt(n.mid)}">${toDisplay(n.fields[0])}</div><div class="b card-content ${nt(n.mid)}">${toDisplay(n.fields[1])}</div>
-            <div class="term-actions"><button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`)
+            <div class="term-actions">${starHtml(isStarredTags(n.tags))}<button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`)
         : h(`<div class="term generic"><div class="card-content ${nt(n.mid)}">${n.fields.map((f, i) => f ? `<div class="tlabel">${esc(n.fieldNames[i])}</div><div>${toDisplay(f)}</div>` : "").join("")}
             <div class="tlabel" style="margin-top:6px">${esc(n.type)}</div></div>
-            <div class="term-actions"><button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`);
+            <div class="term-actions">${starHtml(isStarredTags(n.tags))}<button class="btn btn-ghost btn-sm" data-a="edit" title="Edit">✏️</button><button class="btn btn-ghost btn-sm" data-a="del" title="Delete">🗑️</button></div></div>`);
+      el._star = isStarredTags(n.tags);
+      const star = el.querySelector(".star-btn");
+      star.onclick = async () => {
+        const on = !el._star;
+        el._star = on; paintStar(star, on); paintStars(); // show it right away; undo if saving fails
+        if (!(await setStar(n.id, on))) { el._star = !on; paintStar(star, !on); paintStars(); }
+        else n.tags = (on ? n.tags + " marked" : n.tags.split(/\s+/).filter(t => t.toLowerCase() !== "marked").join(" ")).trim();
+      };
       el.querySelector('[data-a="del"]').onclick = async () => {
         if (!(await confirmBox("Delete this card?", "This removes the note and its review history. You can't undo this here."))) return;
         try { await api("DELETE", `api/notes/${n.id}`); el.remove(); toast("Card deleted"); } catch (e) { fail(e); }
@@ -526,10 +552,26 @@ const App = (() => {
       list.appendChild(el);
       return el;
     });
-    view.querySelector("#filter").oninput = e => {
-      const q = e.target.value.toLowerCase().trim();
-      rows.forEach(r => (r.style.display = !q || r._text.includes(q) ? "" : "none"));
+    let starView = false;
+    const applyFilter = () => {
+      const q = view.querySelector("#filter").value.toLowerCase().trim();
+      rows.forEach(r => (r.style.display = (!q || r._text.includes(q)) && (!starView || r._star) ? "" : "none"));
     };
+    function paintStars() {
+      const n = rows.filter(r => r._star).length;
+      view.querySelectorAll(".sc").forEach(s => (s.textContent = n));
+      view.querySelector("#soWrap").hidden = !n;
+      applyFilter();
+    }
+    view.querySelector("#filter").oninput = applyFilter;
+    view.querySelector("#starFilter").onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      starView = b.dataset.v === "star";
+      view.querySelectorAll("#starFilter button").forEach(x => x.classList.toggle("on", x === b));
+      applyFilter();
+    };
+    view.querySelector("#so").onchange = e => setStarredOnly(id, e.target.checked);
+    paintStars();
     view.querySelector("#more").onclick = () => deckMenu(d);
   });
 
@@ -1018,7 +1060,7 @@ const App = (() => {
 
   return {
     api, esc, h, shuffle, plural, toast, fail, modal, confirmBox, route, onKey, go, render, boot, deckInfo,
-    bumpToday, refreshStats, pref, setPref, toDisplay, tidy, nt, reloadNotetypeCss,
+    bumpToday, refreshStats, pref, setPref, toDisplay, tidy, nt, starHtml, paintStar, setStar, starredOnly, reloadNotetypeCss,
     get stats() { return stats; },
   };
 })();

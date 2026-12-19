@@ -530,13 +530,31 @@ const Forest = (() => {
       <title>${f.name}: ${earnedNote(r)}</title>${body}</g></g>`;
   }
 
+  /* ---- roaming animals: each one wanders a little way, stops, turns and walks back. Grass-eaters and other
+     foragers dip their heads to graze while they're stopped. Pure CSS (see .roam / .graze), so it's free. */
+  const STILL = new Set(["🐚", "🌑"]); // shells and rocks stay put
+  const GRAZERS = new Set(["🦌", "🐇", "🐿️", "🦔", "🦆", "🐢", "🦊", "🦝", "🐻", "🦡", "🦫", "🦄", "🦚", "🦓", "🦒", "🐗", "🦩",
+    "🐃", "🐒", "🦁", "🐘", "🦏", "🦛", "🐆", "🦖", "🦕", "🦣", "🐫", "🐺", "🦬", "🐏", "🦭", "🦦", "🐧", "👽"]);
+  /** An animal emoji standing on (0, 0), roaming around that spot. `swim`: it drifts through sea or space instead. */
+  function walker(e, fontSize, seed, { x, swim = false, flip = false, bob = 0 }) {
+    const font = `font-size="${fontSize.toFixed(1)}" text-anchor="middle" style="animation-delay:-${bob}s"`;
+    if (STILL.has(e)) return `<text ${font} ${flip ? `transform="scale(-1 1)"` : ""}>${e}</text>`;
+    const g = rng(seed);
+    let dx = (e === "🐌" ? 8 : swim ? 60 + g() * 80 : 20 + g() * 45) * (g() < 0.5 ? -1 : 1);
+    if (x + dx > 780 || x + dx < 20) dx = -dx; // turn back before the edge of the scene
+    const t = (e === "🐌" ? 40 : swim ? 26 : 18) + g() * 16;
+    // emoji animals face left: face right (-1) while walking right
+    const vars = `--dx:${dx.toFixed(1)}px;--f:${dx > 0 ? -1 : 1};--t:${t.toFixed(1)}s;--d:-${(g() * t).toFixed(1)}s`;
+    return `<g class="roam" style="${vars}"><g class="${!swim && GRAZERS.has(e) ? "graze" : "amble"}"><text ${font}>${e}</text></g></g>`;
+  }
+
   function critterSvg(r, i, j, landK, fresh) {
     const p = placeBonus(r, i, j, landK), tier = tierOf(r.type);
     const size = tier === "legendary" ? 30 : tier === "rare" ? 25 : ["🐞", "🐌", "🐜", "🪲", "🦐", "🐚", "🌑"].includes(r.type) ? 15 : 20;
     const depth = p.swim ? 0.8 : Math.max(0.6, 0.75 + ((p.y - 205) / 48) * 0.35);
     return `<g class="critter ${fresh ? "pop" : ""} ${tier}" ${dragAttrs(rewardKey(r, i, landK), "critter", biomeOfReward(r) || FIRST)} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
       <title>${nameOf(r)}: ${earnedNote(r)}</title>
-      <text font-size="${(size * depth).toFixed(1)}" text-anchor="middle" style="animation-delay:-${p.bob}s" ${p.flip ? `transform="scale(-1 1)"` : ""}>${r.type}</text></g>`;
+      ${walker(r.type, size * depth, 4242 + j * 17 + landK * 7919, p)}</g>`;
   }
 
   // storm clouds fill the sky from the edges in; darker as the storm builds
@@ -618,7 +636,7 @@ const Forest = (() => {
     const fly = B.space ? meteor : bird;
     const birds = alive >= 5 && !fire && n < 6 ? `<g class="birds">${fly(0, 40, 1.2)}${fly(34, 56, 0.9)}${alive >= 20 ? fly(-30, 62, 0.8) : ""}</g>` : "";
     let animals = "";
-    if (!fire) for (const [e, x, y, size, need] of B.ambient) if (alive >= need) animals += `<text x="${x}" y="${y}" font-size="${size}">${e}</text>`;
+    if (!fire) for (const [e, x, y, size, need] of B.ambient) if (alive >= need) animals += `<g transform="translate(${x} ${y})">${walker(e, size, x * 7 + y, { x })}</g>`;
     const groundBase = B.ground.map(g => mix(g, g.map(v => v * 0.72), gloom * 0.7));
     const ground = (fire ? groundBase.map(g => mix(g, [70, 60, 40], 0.45)) : groundBase).map(rgb);
     const sea = B.sea ? B.sea.map(c => rgb(mix(c, [60, 80, 100], fire ? 0.5 : gloom * 0.6))) : null;

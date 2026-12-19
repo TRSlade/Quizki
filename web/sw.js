@@ -98,6 +98,7 @@ async function route(req, path, url) {
     return { ids };
   }
   if (is("PUT", /^notes\/(\d+)$/)) { const b = await body(req); Engine.updateNote(+p[1], b.fields || [], b.tags); return { ok: true }; }
+  if (is("PUT", /^notes\/(\d+)\/star$/)) { Engine.setStar(+p[1], !!(await body(req)).starred); return { ok: true }; }
   if (is("DELETE", /^notes\/(\d+)$/)) { Engine.deleteNote(+p[1]); return { ok: true }; }
   if (is("GET", /^decks\/(\d+)\/items$/)) return { items: Engine.studyItems(+p[1]), learn: Engine.learnState(+p[1]) };
   if (is("GET", /^notetype\.css$/))

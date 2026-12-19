@@ -83,6 +83,7 @@ ACTIVITY_KEY = "ankilearn_activity"
 REWARDS_KEY = "quizki_rewards"  # forest trees/animals earned with answer streaks
 REWARD_KINDS = {"tree", "animal", "gust", "xp"}  # gust = 10 right in a row (blows a storm cloud away); xp type = amount
 REWARDS_CAP = 5000
+STAR_TAG = "marked"  # starred cards: Anki's own "Mark Note" tag
 LAYOUT_KEY = "quizki_layout"  # where the user dragged landscape items: {"<landscape>:<item>": [x, y]}
 LAYOUT_CAP = 6000
 LAYOUT_ITEM = re.compile(r"\d{1,4}:[A-Za-z0-9_-]{1,48}")
@@ -475,6 +476,14 @@ class Engine:
                 n.tags = tags.split()
             self.col.update_note(n)
 
+    def set_star(self, nid: int, starred: bool) -> None:
+        """Star a note for "study starred only". Uses Anki's own "marked" tag, so it syncs and shows up in Anki."""
+        with self.lock:
+            n = self.col.get_note(nid)
+            tags = [t for t in n.tags if t.lower() != STAR_TAG]
+            n.tags = tags + [STAR_TAG] if starred else tags
+            self.col.update_note(n)
+
     def delete_notes(self, nids: list[int]) -> None:
         with self.lock:
             self.col.remove_notes(nids)
@@ -487,6 +496,7 @@ class Engine:
             items = []
             for cid in cids[:2500]:
                 card = col.get_card(cid)
+                note = card.note()
                 r = render_card(card)
                 items.append({
                     "id": int(cid),
@@ -496,8 +506,10 @@ class Engine:
                     "backText": plain(r["back"]),
                     "mid": r["mid"],
                     # tags / subdeck: for "select all the ..." group questions in Learn
-                    "tags": list(card.note().tags),
+                    "tags": list(note.tags),
                     "deck": col.decks.name(card.did),
+                    "nid": int(card.nid),
+                    "starred": any(t.lower() == STAR_TAG for t in note.tags),
                 })
             return items
 

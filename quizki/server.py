@@ -119,6 +119,12 @@ def update_note(nid):
     return jsonify(ok=True)
 
 
+@app.put("/api/notes/<int:nid>/star")
+def star_note(nid):
+    engine.set_star(nid, bool(body().get("starred")))
+    return jsonify(ok=True)
+
+
 @app.delete("/api/notes/<int:nid>")
 def delete_note(nid):
     engine.delete_notes([nid])

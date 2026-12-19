@@ -219,6 +219,16 @@ const Engine = (() => {
     addCards(n, col.notetypes.get(n.mid)); // e.g. a new cloze number
   }
 
+  /** Star a note for "study starred only": Anki's own "marked" tag, so it travels with backups. */
+  function setStar(nid, starred) {
+    const n = col.notes.get(+nid);
+    if (!n) throw httpError(404, "That card doesn't exist anymore.");
+    const tags = n.tags.filter(t => t.toLowerCase() !== "marked");
+    n.tags = starred ? [...tags, "marked"] : tags;
+    n.mod = Math.floor(Date.now() / 1000);
+    Store.touch("notes", n);
+  }
+
   function deleteNote(nid) {
     for (const cid of [...(col.cardsOfNote.get(+nid) || [])]) Store.del("cards", cid);
     Store.del("notes", +nid);
@@ -239,7 +249,8 @@ const Engine = (() => {
       const r = rendered(c);
       const note = col.notes.get(c.nid), deck = col.decks.get(c.did);
       out.push({ id: c.id, front: r.question, back: r.back, frontText: Render.plain(r.question), backText: Render.plain(r.back), mid: r.mid,
-        tags: note ? note.tags.slice() : [], deck: deck ? deck.name : "" }); // tags / subdeck: for "select all the ..." group questions
+        tags: note ? note.tags.slice() : [], deck: deck ? deck.name : "",
+        nid: c.nid, starred: !!note && note.tags.some(t => t.toLowerCase() === "marked") }); // tags / subdeck: for "select all the ..." group questions
       if (out.length >= 2500) break;
     }
     return out;
@@ -414,7 +425,7 @@ const Engine = (() => {
 
   return {
     ready, deckList, createDeck, renameDeck, deleteDeck, addNote, deckNotes, updateNote, deleteNote, studyItems,
-    nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, saveLayout, cleanLayout, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
+    setStar, nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, saveLayout, cleanLayout, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
     httpError, notetypes: () => [...col.notetypes.values()],
     learnState: did => (col.meta.learn || {})[did] || {},
   };

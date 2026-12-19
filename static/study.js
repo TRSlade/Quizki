@@ -5,9 +5,29 @@
   const tidyItems = data => { for (const it of data.items || []) { it.front = tidy(it.front); it.back = tidy(it.back); } return data; };
   const view = document.getElementById("view");
 
+  /** The deck's starred cards when "Study only my starred cards" is on for it (and there are at least `min`), else null. */
+  const starredPick = (did, items, min = 1) => {
+    if (!App.starredOnly(did)) return null;
+    const s = items.filter(it => it.starred);
+    return s.length >= min ? s : null;
+  };
+  /** A ☆ / ★ button for a study card. Stars the whole note, so every card made from it follows. */
+  function starButton(it, all) {
+    const btn = h(App.starHtml(!!it.starred));
+    btn.addEventListener("click", async e => {
+      e.stopPropagation(); // don't flip the flashcard
+      const on = !it.starred, same = all.filter(o => o.nid === it.nid);
+      const set = v => { same.forEach(o => (o.starred = v)); App.paintStar(btn, v); };
+      set(on);
+      if (on) FX.tone([880, 1175], 0.06, "sine", 0.04);
+      if (!(await App.setStar(it.nid, on))) set(!on);
+    });
+    return btn;
+  }
+
   const studyTop = (d, title, right = "") => h(`<div class="study-top">
     <a class="btn btn-ghost btn-sm" href="#/deck/${d.id}" title="Exit">✕</a>
-    <div><h2>${esc(title)}</h2><div class="muted" style="font-size:.85rem">${esc(d.short)}</div></div>
+    <div><h2>${esc(title)}${d.starOnly ? ` <span class="star-chip" title="Change this on the deck page">⭐ Starred only</span>` : ""}</h2><div class="muted" style="font-size:.85rem">${esc(d.short)}</div></div>
     <span class="spacer"></span>${right}</div>`);
 
   const notEnough = (d, need, what) => view.appendChild(h(`<div class="panel empty"><div class="emoji">🃏</div>
@@ -198,9 +218,14 @@
     const d = await deckInfo(id);
     const { items, learn } = tidyItems(await api("GET", `api/decks/${id}/items`));
     if (items.length < 2) return notEnough(d, 2, "Learn mode");
+    // "starred only": ask just the starred cards; wrong answers and group questions still use the whole deck
+    const starred = starredPick(id, items);
+    const focus = starred || items;
+    d.starOnly = !!starred;
+    const deckWord = starred ? "your starred cards" : "the deck";
 
     const st = { levels: { ...(learn.levels || {}) }, opts: { ...DEFAULT_OPTS, ...(learn.opts || {}) }, rounds: learn.rounds || 0 };
-    const order = shuffle(items);
+    const order = shuffle(focus);
     const byId = Object.fromEntries(items.map(i => [i.id, i]));
     let unsaved = 0, saveTimer = null;
     let round = null;
@@ -224,8 +249,8 @@
 
     function counts() {
       let m = 0, f = 0;
-      for (const it of items) { const l = lvl(it); if (l >= 2) m++; else if (l === 1) f++; }
-      return { mastered: m, familiar: f, fresh: items.length - m - f };
+      for (const it of focus) { const l = lvl(it); if (l >= 2) m++; else if (l === 1) f++; }
+      return { mastered: m, familiar: f, fresh: focus.length - m - f };
     }
 
     const top = studyTop(d, "Learn", `<button class="btn btn-sm" id="opts">⚙ Options</button>`);
@@ -236,7 +261,7 @@
     view.append(top, bar, stage);
 
     function paintBar() {
-      const c = counts(), n = items.length;
+      const c = counts(), n = focus.length;
       bar.querySelector("#bm").style.width = (100 * c.mastered / n) + "%";
       bar.querySelector("#bf").style.width = (100 * c.familiar / n) + "%";
       bar.querySelector("#lm").textContent = c.mastered;
@@ -330,7 +355,8 @@
       const card = h(`<div class="q-card">
         <div class="q-left">
           <div class="q-label"><span>${group ? "Group question" : st.opts.dir === "front" ? "Term" : "Definition"}</span>
-            ${missedBefore ? `<span style="color:var(--hard)">Let's try that again</span>` : lvl(it) === 1 ? `<span style="color:var(--warn)">● Familiar</span>` : ""}</div>
+            ${missedBefore ? `<span style="color:var(--hard)">Let's try that again</span>` : lvl(it) === 1 ? `<span style="color:var(--warn)">● Familiar</span>` : ""}
+            <span class="q-star"></span></div>
           ${group ? `<div class="q-prompt group-q"><div class="muted">Select all the…</div><div class="group-topic">${esc(group.topic)}</div>
             ${group.context ? `<div class="group-ctx">📍 ${esc(group.context)}</div>` : ""}</div>`
             : `<div class="q-prompt card-content ${nt(it.mid)}">${promptOf(it)}</div>`}
@@ -340,6 +366,7 @@
           <div class="feedback"></div>
         </div></div>`);
       stage.appendChild(card);
+      if (!group) card.querySelector(".q-star").replaceWith(starButton(it, items));
       const multi = !group && type === "mc" && st.opts.multi !== "off" && multiQuestion(it);
       if (group) askMulti(it, card, group.opts, true);
       else if (multi) askMulti(it, card, multi);
@@ -488,7 +515,7 @@
       for (const it of items) {
         labels.set(it.id, new Set());
         // "LabTopic::Muscles" -> Muscles; "Anatomy::Bones::Forearm" -> Bones, Forearm (the first part is just a namespace)
-        for (const t of it.tags || []) { const segs = t.split("::"); for (const seg of segs.length > 1 ? segs.slice(1) : segs) add(it, seg); }
+        for (const t of it.tags || []) { if (/^(marked|leech)$/i.test(t)) continue; const segs = t.split("::"); for (const seg of segs.length > 1 ? segs.slice(1) : segs) add(it, seg); }
         for (const seg of String(it.deck || "").split("::")) if (seg) add(it, seg);
       }
       return { labels };
@@ -660,13 +687,13 @@
 
     function roundSummary() {
       const c = counts();
-      const pct = Math.round(100 * c.mastered / items.length);
-      if (c.mastered === items.length) return complete();
+      const pct = Math.round(100 * c.mastered / focus.length);
+      if (c.mastered === focus.length) return complete();
       stage.innerHTML = "";
       const right = round.items.filter(it => round.first[it.id]).length;
       const el = h(`<div class="q-card">
         <div class="row"><div><h2 style="margin:0">${right === round.items.length ? "Flawless round! ✨" : "Round complete! 🎉"}</h2>
-        <div class="muted">${right} of ${round.items.length} right on the first try · ${pct}% of the deck mastered</div></div>
+        <div class="muted">${right} of ${round.items.length} right on the first try · ${pct}% of ${deckWord} mastered</div></div>
         <span class="spacer"></span><button class="btn btn-primary btn-lg" id="cont">Continue <span class="kbd" style="color:#fff;border-color:#fff8">Enter</span></button></div>
         <div class="summary-list">${round.items.map(it => `<div class="summary-item"><span>${round.first[it.id] ? "✅" : "🔁"}</span>
           <div class="card-content ${nt(it.mid)}">${promptOf(it)}</div><div class="card-content muted ${nt(it.mid)}">${answerOf(it)}</div></div>`).join("")}</div></div>`);
@@ -683,15 +710,16 @@
       stage.innerHTML = "";
       const acc = sessionTotal ? Math.round(100 * sessionCorrect / sessionTotal) : 100;
       stage.appendChild(h(`<div class="panel done-screen"><div class="emoji">🏆</div>
-        <h1>You've mastered all ${items.length} cards!</h1>
+        <h1>You've mastered all ${focus.length} ${starred ? "starred " : ""}cards!</h1>
         <p class="muted">${sessionTotal ? `This session: ${plural(sessionTotal, "answer")}, ${acc}% correct, best streak ${FX.best} 🔥` : "Every card in this deck is mastered."}</p>
         <p class="muted">To keep them in memory for the long run, use <b>Spaced review</b> - Quizki will bring each card back right before you'd forget it.</p>
         <div class="row" style="justify-content:center;margin-top:20px">
           <a class="btn btn-primary btn-lg" href="#/deck/${id}/review">🧠 Spaced review</a>
           <button class="btn btn-lg" id="again">↺ Learn again</button>
           <a class="btn btn-lg" href="#/deck/${id}">Back to deck</a></div></div>`));
-      if (sessionTotal) FX.celebrate("Deck mastered! 🏆", `${items.length} cards`);
-      stage.querySelector("#again").onclick = () => { st.levels = {}; st.rounds = 0; save(); startRound(); };
+      if (sessionTotal) FX.celebrate(starred ? "Starred cards mastered! ⭐" : "Deck mastered! 🏆", `${focus.length} cards`);
+      // learning just the starred cards again leaves the rest of the deck's progress alone
+      stage.querySelector("#again").onclick = () => { if (starred) focus.forEach(it => delete st.levels[it.id]); else st.levels = {}; st.rounds = 0; save(); startRound(); };
       onKey(null);
     }
 
@@ -730,8 +758,11 @@
   /* ================================================================ FLASHCARDS */
   route("/deck/:id/flashcards", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = tidyItems(await api("GET", `api/decks/${id}/items`));
-    if (!items.length) return notEnough(d, 1, "Flashcards");
+    const { items: deckItems } = tidyItems(await api("GET", `api/decks/${id}/items`));
+    if (!deckItems.length) return notEnough(d, 1, "Flashcards");
+    const starred = starredPick(id, deckItems);
+    const items = starred || deckItems;
+    d.starOnly = !!starred;
 
     let shuffled = App.pref("al-fc-shuffle", "0") === "1";
     const ordered = list => shuffled ? shuffle(list) : list.slice();
@@ -740,7 +771,7 @@
     let backFirst = false;
     let know = [], learning = [];
     // pick up where you left off (kept for this browser session, e.g. after a trip to Settings)
-    const PLACE_KEY = `quizki.fc.${id}`;
+    const PLACE_KEY = `quizki.fc.${id}${starred ? ".star" : ""}`;
     try {
       const saved = JSON.parse(sessionStorage.getItem(PLACE_KEY) || "null");
       const byId = new Map(items.map(it => [String(it.id), it]));
@@ -785,6 +816,9 @@
         : `<div class="fc-controls"><button class="btn round-btn" id="prev" ${idx ? "" : "disabled"}>←</button>
             <span class="muted">${idx + 1} / ${deck.length}</span><button class="btn round-btn" id="next">→</button></div>`);
       stage.append(fc, ctr);
+      // the star sits on both faces, so it's there whichever side is showing
+      const stars = [...fc.querySelectorAll(".side")].map(side => side.appendChild(starButton(it, items)));
+      stars.forEach(b => b.addEventListener("click", () => stars.forEach(o => o !== b && App.paintStar(o, !!it.starred))));
       fc.querySelectorAll(".side").forEach(side => Media.fitBox(side));
       const flip = fc.querySelector(".flip");
       flip.onclick = () => { flipped = !flipped; flip.classList.toggle("flipped", flipped); flip.classList.remove("slide-l", "slide-r"); };
@@ -970,7 +1004,10 @@
   /* ================================================================ MATCH */
   route("/deck/:id/match", async ({ id }) => {
     const d = await deckInfo(id);
-    const { items } = tidyItems(await api("GET", `api/decks/${id}/items`));
+    const { items: deckItems } = tidyItems(await api("GET", `api/decks/${id}/items`));
+    const starred = starredPick(id, deckItems, 2);
+    const items = starred || deckItems;
+    d.starOnly = !!starred;
     const usable = [];
     const seen = new Set();
     for (const it of shuffle(items)) {
