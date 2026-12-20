@@ -370,24 +370,75 @@ const Apkg = (() => {
       map[i++] = rec.name;
     }
     zip.file("media", JSON.stringify(map));
-    if (did == null) {
-      // a full backup also carries Quizki's progress, in a form the desktop app can match up by deck name / note guid
-      const learn = col.meta.learn || {}, deckNames = {}, cardKeys = {};
-      for (const [k, st] of Object.entries(learn)) {
-        const d = col.decks.get(+k);
-        if (d) deckNames[k] = d.name;
-        for (const cid of Object.keys((st && st.levels) || {})) {
-          const c = col.cards.get(+cid), n = c && col.notes.get(c.nid);
-          if (n) cardKeys[cid] = [n.guid, c.ord];
-        }
-      }
-      zip.file("quizki.json", JSON.stringify({ v: 1, learn, deckNames, cardKeys, activity: col.meta.activity || {},
-        rewards: col.meta.rewards || [], layout: col.meta.layout || {} }));
-    }
+    // a full backup also carries Quizki's progress, in a form the desktop app can match up by deck name / note guid
+    if (did == null) zip.file("quizki.json", JSON.stringify(progress()));
     return zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
   }
 
-  return { importApkg, exportApkg, mimeOf };
+  /** Quizki's own progress (Learn, study days, landscapes), with deck names and note guids so another device can
+      match it up even where its ids differ. Small: it's what a device transfer sends first. */
+  function progress() {
+    const col = Store.col;
+    const learn = col.meta.learn || {}, deckNames = {}, cardKeys = {};
+    for (const [k, st] of Object.entries(learn)) {
+      const d = col.decks.get(+k);
+      if (d) deckNames[k] = d.name;
+      for (const cid of Object.keys((st && st.levels) || {})) {
+        const c = col.cards.get(+cid), n = c && col.notes.get(c.nid);
+        if (n) cardKeys[cid] = [n.guid, c.ord];
+      }
+    }
+    return { v: 1, learn, deckNames, cardKeys, activity: col.meta.activity || {}, rewards: col.meta.rewards || [], layout: col.meta.layout || {} };
+  }
+
+  /** Fold progress() from another device in; nothing here is lost. Learn levels for decks or cards this device
+      doesn't have yet are skipped (they come along again with the decks). */
+  function mergeProgress(x, E) {
+    const col = Store.col;
+    if (!x || typeof x !== "object") throw E.httpError(400, "That isn't Quizki progress.");
+    if (x.activity && typeof x.activity === "object") {
+      const act = { ...(col.meta.activity || {}) };
+      for (const [k, v] of Object.entries(x.activity)) if (/^\d{4}-\d\d-\d\d$/.test(k)) act[k] = Math.max(act[k] || 0, +v || 0);
+      Store.putMeta("activity", act);
+    }
+    if (Array.isArray(x.rewards) && x.rewards.length) {
+      const items = (col.meta.rewards || []).slice(), have = new Set(items.map(r => r.id));
+      for (const r of x.rewards)
+        if (r && ["tree", "animal", "gust", "xp"].includes(r.kind) && typeof r.type === "string" && r.type.length <= 16 && !have.has(r.id)) {
+          have.add(r.id); items.push({ kind: r.kind, type: r.type, streak: +r.streak || 0, date: String(r.date || "").slice(0, 10), id: String(r.id || Math.random()) });
+        }
+      items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      Store.putMeta("rewards", E.trimRewards(items));
+    }
+    if (x.layout && typeof x.layout === "object") {
+      try { Store.putMeta("layout", E.cleanLayout({ ...x.layout, ...(col.meta.layout || {}) })); } catch (e) {}
+    }
+    let learned = 0;
+    if (x.learn && typeof x.learn === "object") {
+      const learn = { ...(col.meta.learn || {}) }, names = x.deckNames || {}, keys = x.cardKeys || {};
+      const size = s => Object.keys((s && s.levels) || {}).length;
+      const deckByName = new Map([...col.decks.values()].map(d => [d.name, d.id]));
+      const nidByGuid = new Map([...col.notes.values()].map(n => [n.guid, n.id]));
+      const cardByKey = new Map([...col.cards.values()].map(c => [`${c.nid}:${c.ord}`, c.id]));
+      for (const [k, v] of Object.entries(x.learn)) {
+        if (!v || typeof v !== "object") continue;
+        const local = deckByName.get(names[k]) ?? (col.decks.has(+k) && !names[k] ? +k : null);
+        if (local == null) continue;
+        const levels = {};
+        for (const [cid, lv] of Object.entries(v.levels || {})) {
+          const key = keys[cid], nid = Array.isArray(key) ? nidByGuid.get(key[0]) : null;
+          const n = nid != null ? cardByKey.get(`${nid}:${key[1]}`) : !key && col.cards.has(+cid) ? +cid : null;
+          if (n != null) levels[n] = lv;
+        }
+        const st = { ...v, levels };
+        if (size(st) > size(learn[local])) { learn[local] = st; learned++; }
+      }
+      Store.putMeta("learn", learn);
+    }
+    return { ok: true, learned };
+  }
+
+  return { importApkg, exportApkg, mimeOf, progress, mergeProgress };
 })();
 
 if (typeof module !== "undefined") module.exports = Apkg;

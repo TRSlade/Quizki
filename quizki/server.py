@@ -254,6 +254,19 @@ def export_backup():
     return send_file(tmp, as_attachment=True, download_name=tmp.name)
 
 
+@app.get("/api/progress")
+def get_progress():
+    return jsonify(engine.progress())
+
+
+@app.post("/api/progress")
+def post_progress():
+    try:
+        return jsonify(ok=True, learned=engine.merge_progress(request.get_json(silent=True)))
+    except ValueError as e:
+        abort(400, str(e))
+
+
 @app.get("/api/decks/<int:did>/export")
 def export_apkg(did):
     name = engine.col.decks.name(did).replace("::", " - ")

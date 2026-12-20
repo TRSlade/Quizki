@@ -121,6 +121,8 @@ async function route(req, path, url) {
     if ("dailyGoal" in b) Store.putMeta("dailyGoal", Math.max(1, parseInt(b.dailyGoal, 10) || 30));
     return { ok: true };
   }
+  if (is("GET", /^progress$/)) return Apkg.progress();
+  if (is("POST", /^progress$/)) return Apkg.mergeProgress(await body(req), Engine);
   if (is("POST", /^import$/)) {
     const fd = await req.formData(), f = fd.get("file");
     const name = (f && f.name || "").toLowerCase();

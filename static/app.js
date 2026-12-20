@@ -923,7 +923,7 @@ const App = (() => {
           <p class="muted">Copy all your decks, images and progress (Learn, your streak, your landscapes) straight to another phone or computer. Open Quizki on both, then:</p>
           <div class="opt-group">
             <div class="row"><button class="btn btn-primary" id="xSend">Send to another device</button><button class="btn" id="xRecv">Receive from another device</button></div>
-            <p class="muted" style="font-size:.9rem;margin:0">The sender shows a QR code to scan. Receiving adds everything to what's already there; nothing gets deleted.</p>
+            <p class="muted" style="font-size:.9rem;margin:0">The sender shows a QR code to scan. Your progress goes across first, in a second; then you can choose to copy your decks too. Receiving adds to what's already there; nothing gets deleted.</p>
           </div>
         </div>
         ${s.web ? "" : `<div class="panel"><h2>Import & files</h2>

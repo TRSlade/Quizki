@@ -645,9 +645,22 @@ class Engine:
                     decks.add(self.col.decks.name(did))
             return {"new": len(log.new), "updated": len(log.updated), "duplicate": len(log.duplicate), "decks": sorted(decks)}
 
-    def merge_extras(self, ex: dict) -> None:
-        """Fold Quizki progress from a backup into this collection; nothing here is ever lost."""
+    def merge_progress(self, ex: dict) -> int:
+        """Progress sent on its own by another device (the quick first step of a transfer)."""
+        if not isinstance(ex, dict):
+            raise ValueError("That isn't Quizki progress.")
+        with self.lock:
+            return self.merge_extras(ex)
+
+    def progress(self) -> dict:
+        with self.lock:
+            return self.extras()
+
+    def merge_extras(self, ex: dict) -> int:
+        """Fold Quizki progress from a backup into this collection; nothing here is ever lost.
+        Returns how many decks' Learn progress it took; decks or cards not here yet are skipped."""
         col = self.col
+        learned = 0
         act = ex.get("activity")
         if isinstance(act, dict):
             mine = col.get_config(ACTIVITY_KEY, {}) or {}
@@ -682,7 +695,7 @@ class Engine:
                     continue
                 # decks and cards may have new ids here: find them by deck name / note guid + card number
                 did = col.decks.id_for_name(names[k]) if isinstance(names.get(k), str) else None
-                if did is None and str(k).isdigit() and col.decks.get(int(k), default=False):
+                if did is None and not isinstance(names.get(k), str) and str(k).isdigit() and col.decks.get(int(k), default=False):
                     did = int(k)
                 if did is None:
                     continue
@@ -696,7 +709,9 @@ class Engine:
                         levels[str(local)] = lv
                 if len(levels) > len((mine.get(str(did)) or {}).get("levels") or {}):
                     mine[str(did)] = {**st, "levels": levels}
+                    learned += 1
             col.set_config(LEARN_KEY, mine)
+        return learned
 
     def extras(self) -> dict:
         """Everything Quizki-specific, for a full backup (see EXTRAS_FILE)."""
