@@ -407,7 +407,8 @@ body.flash::after { content: ""; position: fixed; inset: 0; z-index: 59; pointer
 
 /* ---------- streak forest */
 .forest { border-radius: 12px; overflow: hidden; line-height: 0; background: #86c06c; }
-.forest-svg { width: 100%; height: auto; min-height: 170px; display: block; }
+.forest-svg { width: 100%; height: auto; aspect-ratio: 800 / 260; display: block; } /* always the whole scene: a fixed height would crop its sides on phones */
+@media (max-width: 760px) { .forest { margin: 0 -24px; border-radius: 0; } } /* edge to edge of the panel */
 .forest-cap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; font-size: .95rem; }
 .forest-svg .sprout { animation: sprout 1.4s cubic-bezier(.2, 1.4, .4, 1) both; transform-origin: bottom center; transform-box: fill-box; }
 @keyframes sprout { from { transform: scale(0); } }
