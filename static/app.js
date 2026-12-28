@@ -14,6 +14,7 @@ const App = (() => {
     const r = await fetch(url, opts);
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+    if (method !== "GET" && !url.startsWith("api/profile")) dispatchEvent(new CustomEvent("quizki:changed", { detail: { method } })); // profile.js syncs it
     return data;
   }
 
@@ -617,7 +618,7 @@ const App = (() => {
         const name = await modal(`<h2>Rename deck</h2><input class="input" id="nm" value="${esc(d.name)}">
           <p class="muted" style="font-size:.85rem">Tip: use <b>::</b> to nest decks, like <i>Biology::Cells</i>.</p>
           <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="ok">Save</button></div>`,
-          (b, c) => { const i = b.querySelector("#nm"); b.querySelector("#ok").onclick = () => c(i.value); i.onkeydown = e => e.key === "Enter" && c(i.value); });
+          (b, c) => { const i = b.querySelector("#nm"); b.querySelector("#ok").onclick = () => c(i.value); i.onkeydown = e => { if (e.key === "Enter") c(i.value); }; });
         if (name && name.trim()) { try { await api("PATCH", `api/decks/${d.id}`, { name: name.trim() }); render(); } catch (e) { fail(e); } }
       };
       box.querySelector('[data-a="quizlet"]').onclick = () => { close(); quizletExport(d).catch(fail); };
@@ -919,6 +920,7 @@ const App = (() => {
           <p class="muted">Sync with the same free account the Anki apps use (AnkiWeb, AnkiDroid, AnkiMobile).</p>
           <div id="syncBox"></div>
         </div>`}
+        <div class="panel" id="profileBox" hidden></div>
         <div class="panel"><h2>📲 Move to another device</h2>
           <p class="muted">Copy all your decks, images and progress (Learn, your streak, your landscapes) straight to another phone or computer. Open Quizki on both, then:</p>
           <div class="opt-group">
@@ -962,6 +964,7 @@ const App = (() => {
     view.querySelector("#anim").onchange = e => { setPref("al-anim", e.target.checked ? "1" : "0"); if (e.target.checked) FX.burst(innerWidth / 2, innerHeight / 2, 40); };
     view.querySelector("#goal").onchange = async e => { await api("PUT", "api/settings", { dailyGoal: +e.target.value || 30 }); toast("Daily goal saved"); refreshStats(); };
     view.querySelector("#imp").onclick = importDialog;
+    Profile.panel(view.querySelector("#profileBox"));
     view.querySelector("#xSend").onclick = () => Transfer.send();
     view.querySelector("#xRecv").onclick = () => Transfer.receive();
     if (s.web) {
@@ -994,7 +997,7 @@ const App = (() => {
         if (await sync({ username: u, password: p })) paintSync(box, u);
       };
       box.querySelector("#login").onclick = doLogin;
-      box.querySelector("#sp").onkeydown = e => e.key === "Enter" && doLogin();
+      box.querySelector("#sp").onkeydown = e => { if (e.key === "Enter") doLogin(); };
     }
   }
 

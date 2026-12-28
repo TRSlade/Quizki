@@ -48,6 +48,9 @@ It works on phones too: on iPhone, tap **Share → Add to Home Screen** to get a
   It also caches the app so it opens offline.
 * Each person's decks stay in their own browser, on that device. **Settings → Download a backup** saves
   everything (including Learn progress and streak days) as an `.apkg` that the web version, the desktop app and Anki can all open.
+* **Profiles (optional):** Settings → Profile keeps the same progress on all your devices (web and desktop) with just a sync code,
+  no email or password. It covers Learn, spaced review, study days and landscapes, but not the decks themselves: add the same
+  decks on each device. It needs a small free Cloudflare server; see [sync-server/README.md](sync-server/README.md).
 * Not in the web version: AnkiWeb sync (AnkiWeb doesn't accept requests from websites), FSRS, and custom deck options.
 
 ## What's inside

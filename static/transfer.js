@@ -112,7 +112,10 @@ const Transfer = (() => {
         backup.then(b => { try { c.open && c.send({ t: "size", size: b.byteLength }); } catch (e) {} }, () => {});
       };
       // step 2, only when the other device asks: the whole backup
+      let transmitting = false;
       const transmit = async c => {
+        if (transmitting) return; // either device can start it
+        transmitting = true;
         show(progressHtml("Sending…"));
         let buf;
         try { buf = await backup; } catch (e) { try { c.send({ t: "fail", msg: e.message }); } catch (er) {} return failWith(e.message); }
@@ -145,7 +148,9 @@ const Transfer = (() => {
             if (m && m.t === "progress-ok") {
               progressSent = true;
               show(`<p class="xfer-ok">✅ <b>Progress sent!</b> Your streak, landscapes and Learn progress are on the other device.</p>
-                <p class="muted">Waiting to see if it wants your decks too…</p>`);
+                <div class="row"><button class="btn btn-primary" id="xDecks">Send decks too<span id="xSize"></span></button></div>`);
+              body.querySelector("#xDecks").onclick = () => transmit(c);
+              backup.then(b => { const t = body.querySelector("#xSize"); if (t) t.textContent = ` (${mb(b.byteLength)})`; }, () => {});
             }
             if (m && m.t === "want-decks") transmit(c);
             if (m && m.t === "no-decks") { finished = true; show(`<p class="xfer-ok">✅ <b>Done!</b> Your progress is on the other device now.</p>`); }
@@ -186,7 +191,7 @@ const Transfer = (() => {
         const input = body.querySelector("#xCode");
         const join = () => { const c = normalize(input.value); c ? connect(c) : askCode(input.value || " "); };
         body.querySelector("#xJoin").onclick = join;
-        input.onkeydown = e => e.key === "Enter" && join();
+        input.onkeydown = e => { if (e.key === "Enter") join(); };
         input.focus();
       };
 
@@ -221,7 +226,7 @@ const Transfer = (() => {
                 <div class="row"><button class="btn btn-primary" id="xDecks">Copy my decks<span id="xSize">${backupSize ? ` (${mb(backupSize)})` : ""}</span></button>
                 <button class="btn" id="xSkip">No thanks</button></div>
                 <p class="muted" style="font-size:.9rem">Nothing here gets deleted: decks are added to what's already on this device.</p>`);
-              body.querySelector("#xDecks").onclick = () => { try { c.send({ t: "want-decks" }); } catch (e) { return failWith("The other device disconnected."); } show(`<p class="muted">Asking for your decks…</p>`); };
+              body.querySelector("#xDecks").onclick = () => { if (size) return; try { c.send({ t: "want-decks" }); } catch (e) { return failWith("The other device disconnected."); } show(`<p class="muted">Asking for your decks…</p>`); };
               body.querySelector("#xSkip").onclick = () => {
                 finished = true;
                 try { c.send({ t: "no-decks" }); } catch (e) {}
@@ -270,5 +275,5 @@ const Transfer = (() => {
     receive(decodeURIComponent(code));
   });
 
-  return { send, receive, normalize };
+  return { send, receive, normalize, load, HOME };
 })();
