@@ -55,9 +55,9 @@ class Cloud:
     def _forget_unsaved(self) -> None:
         self._path = self._st = None  # read it from disk again next time
 
-    def link(self, code: str, name: str) -> dict:
+    def link(self, code: str, name: str, replace: bool = False) -> dict:
         with self.engine.lock:
-            self._save({"code": code, "name": name, "dev": secrets.token_hex(8), "cursor": 0, "fresh": True, "last": 0,
+            self._save({"code": code, "name": name, "dev": secrets.token_hex(8), "cursor": 0, "fresh": True, "replace": replace, "last": 0,
                         "known": {}, "dirty": {}, "out": {}, "wait": {}, "revs": [], "waitRevs": []})
             return self.status()
 
@@ -354,6 +354,17 @@ class Cloud:
             st["out"][SEP.join(("V", st["dev"], f"{now}-{i}"))] = [rows[i:i + BUNDLE], now]
         st["revs"] = sorted(revs | {r[0] for r in rows})
 
+    def _wipe(self) -> None:
+        """Forget all progress here (never decks or cards), to take on the profile's instead. Backs up first."""
+        col = self.engine.col
+        folder = Path(col.path).parent / "backups"
+        folder.mkdir(exist_ok=True)
+        col.create_backup(backup_folder=str(folder), force=True, wait_for_completion=True)
+        self._write_cards({cid: None for cid in col.db.list("select id from cards where type != 0 and odid = 0")}, self._base())
+        col.db.execute("delete from revlog")
+        for key, empty in ((core.LEARN_KEY, {}), (core.ACTIVITY_KEY, {}), (core.REWARDS_KEY, []), (core.LAYOUT_KEY, {})):
+            col.set_config(key, empty)
+
     def collect(self, pull: bool) -> dict:
         """What to send. `pull` is False while someone is studying: then nothing here may change."""
         with self.engine.lock:
@@ -401,7 +412,11 @@ class Cloud:
                     if rec and rec[1] == t:
                         st["dirty"].pop(k, None)
                 if b.get("cursor") is not None:
-                    changed = self._merge(st, b.get("records") or [])
+                    if st.get("replace"):  # only now, with the profile's answer in hand
+                        self._wipe()
+                        st["replace"] = False
+                        changed += 1
+                    changed += self._merge(st, b.get("records") or [])
                     st["cursor"] = b["cursor"]
                     if b.get("done"):
                         st["fresh"] = False

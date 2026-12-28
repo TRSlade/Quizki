@@ -295,7 +295,7 @@ def get_profile():
 @app.post("/api/profile/link")
 def link_profile():
     b = body()
-    return jsonify(cloud.link(str(b.get("code", "")), str(b.get("name", ""))))
+    return jsonify(cloud.link(str(b.get("code", "")), str(b.get("name", "")), b.get("replace") is True))
 
 
 @app.post("/api/profile/unlink")

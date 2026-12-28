@@ -27,10 +27,11 @@ const Cloud = (() => {
            dirty: {key: 1}               known values the server hasn't got yet
            out:   {key: [value, time]}   V and X records to send (not worth remembering afterwards)
            wait:  {key: [value, time]}   progress for decks or cards that aren't on this device (yet)
-           revs: [id], waitRevs: [row]   reviews already shared / for cards that aren't here } */
-  function link(code, name) {
+           revs: [id], waitRevs: [row]   reviews already shared / for cards that aren't here
+           replace: true                 drop this device's own progress once the profile has answered } */
+  function link(code, name, replace = false) {
     const dev = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
-    save({ code, name, dev, cursor: 0, fresh: true, last: 0, known: {}, dirty: {}, out: {}, wait: {}, revs: [], waitRevs: [] });
+    save({ code, name, dev, cursor: 0, fresh: true, replace, last: 0, known: {}, dirty: {}, out: {}, wait: {}, revs: [], waitRevs: [] });
     return status();
   }
   function unlink() { save(null); return { linked: false }; }
@@ -247,6 +248,15 @@ const Cloud = (() => {
     st.revs = [...revs];
   }
 
+  /** Forget all progress here (never decks or cards), to take on the profile's instead. */
+  function wipe() {
+    const b = base();
+    for (const c of col.cards.values()) if (c.type !== 0) writeCard(c, null, b);
+    for (const id of col.revlog.map(r => r.id)) Store.del("revlog", id);
+    for (const [k, empty] of [["learn", {}], ["activity", {}], ["rewards", []], ["layout", {}]]) Store.putMeta(k, empty);
+    Engine.clearUndo();
+  }
+
   /** What to send. `pull` is false while someone is studying: then nothing here may change. */
   function collect(pull) {
     const st = get();
@@ -278,7 +288,9 @@ const Cloud = (() => {
     }
     let changed = 0;
     if (b.cursor != null) {
-      changed = merge(st, b.records || []);
+      // only now, with the profile's answer in hand; saved together with it
+      if (st.replace) { wipe(); st.replace = false; changed++; }
+      changed += merge(st, b.records || []);
       st.cursor = b.cursor;
       if (b.done) st.fresh = false;
     }

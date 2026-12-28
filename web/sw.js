@@ -124,7 +124,7 @@ async function route(req, path, url) {
   if (is("GET", /^progress$/)) return Apkg.progress();
   if (is("POST", /^progress$/)) return Apkg.mergeProgress(await body(req), Engine);
   if (is("GET", /^profile$/)) return Cloud.status();
-  if (is("POST", /^profile\/link$/)) { const b = await body(req); return Cloud.link(String(b.code || ""), String(b.name || "")); }
+  if (is("POST", /^profile\/link$/)) { const b = await body(req); return Cloud.link(String(b.code || ""), String(b.name || ""), b.replace === true); }
   if (is("POST", /^profile\/unlink$/)) return Cloud.unlink();
   if (is("POST", /^profile\/collect$/)) return Cloud.collect(!!(await body(req)).pull);
   if (is("POST", /^profile\/apply$/)) return Cloud.apply(await body(req));

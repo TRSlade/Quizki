@@ -71,7 +71,7 @@ function web() {
     addDeck(n = CARDS) { const id = Engine.createDeck("Bio"); for (let i = 0; i < n; i++) Engine.addNote(id, `q${i}`, `a${i}`, false, `guid${i}`); },
     dropDeck: () => Engine.deleteDeck(deckId()),
     cid: i => { const n = [...Store.col.notes.values()].find(x => x.guid === `guid${i}`); return [...Store.col.cardsOfNote.get(n.id)][0]; },
-    link: async code => Cloud.link(code, "Test"),
+    link: async (code, replace) => Cloud.link(code, "Test", replace),
     collect: async pull => plain(Cloud.collect(pull)), apply: async b => Cloud.apply(plain(b)),
     learn: async () => plain(Engine.learnState(deckId())),
     saveLearn: async (st, n = 0) => Engine.saveLearn(deckId(), st, n),
@@ -116,7 +116,7 @@ async function desktop(name) {
   const { did, cids } = await api("GET", "test");
   return {
     cid: i => cids[`guid${i}`],
-    link: code => api("POST", "api/profile/link", { code, name: "Test" }),
+    link: (code, replace) => api("POST", "api/profile/link", { code, name: "Test", replace }),
     collect: pull => api("POST", "api/profile/collect", { pull }), apply: b => api("POST", "api/profile/apply", b),
     learn: async () => (await api("GET", `api/decks/${did}/items`)).learn,
     saveLearn: (state, answered = 0) => api("PUT", `api/decks/${did}/learn`, { state, answered }),
@@ -235,6 +235,32 @@ const tests = {
         assert.deepEqual(await levels(d), { 0: 2, 1: 2, 2: 2, 4: 1 });
         assert.deepEqual((await d.stats()).rewards.map(r => r.type).sort(), ["30", "fox", "oak"]);
       }
+    }));
+  },
+
+  "joining can replace the device's own progress": async () => {
+    const other = web(); await other.ready(); other.addDeck();
+    await Promise.all([other, await desktop("d4")].map(async b => {
+      const a = web(), code = await newProfile(); await a.ready(); a.addDeck();
+      await a.saveLearn({ levels: mk(a, { 0: 1, 1: 2 }) }, 7); await a.review(4); await a.reward("tree", "oak"); await a.layout({ "1:t1": [10, 20] });
+      await a.link(code); await sync(a, code);
+      const cards = await a.cards(), stats = await a.stats();
+      // the other device is further along, and has things the profile doesn't
+      await b.saveLearn({ levels: mk(b, { 0: 2, 3: 2 }), rounds: 9 }, 50); for (const r of [4, 4, 4]) await b.review(r);
+      await b.reward("animal", "fox"); await b.layout({ "1:t9": [50, 60] });
+      await b.link(code, true);
+      const { cursor } = await b.collect(false); // studying, or offline: nothing is dropped yet
+      assert.equal(cursor, 0); assert.deepEqual(await levels(b), { 0: 2, 3: 2 });
+      await sync(b, code); await sync(a, code);
+      for (const d of [a, b]) {
+        assert.deepEqual(await levels(d), { 0: 1, 1: 2 });
+        assert.deepEqual(await d.cards(), cards);
+        const s = await d.stats();
+        assert.deepEqual([s.today, s.streak, s.rewards.map(r => r.type), s.layout], [stats.today, stats.streak, ["oak"], stats.layout]);
+        assert.deepEqual(await sync(d, code), { sent: 0, changed: 0 }, "nothing left to sync");
+      }
+      await b.saveLearn({ ...(await b.learn()), levels: mk(b, { 0: 1, 1: 2, 4: 1 }) }, 1); await sync(b, code); await sync(a, code);
+      assert.deepEqual(await levels(a), { 0: 1, 1: 2, 4: 1 }, "and it syncs as usual afterwards");
     }));
   },
 

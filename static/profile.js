@@ -135,8 +135,8 @@ const Profile = (() => {
     });
   }
 
-  async function connect(code, name) {
-    const s = await api("POST", "api/profile/link", { code, name });
+  async function connect(code, name, replace = false) {
+    const s = await api("POST", "api/profile/link", { code, name, replace });
     linked = true; problem = "";
     repaint();
     const ok = await sync();
@@ -178,11 +178,27 @@ const Profile = (() => {
       const now = await api("GET", "api/profile");
       if (now.linked && now.code === code) return toast(`This device already uses ${now.name}`);
       const { name } = await server("GET", "/v1/profile", code);
-      const yes = await confirmBox(`Use the profile "${name}" here?`, `Progress already on this device will be added to it.${now.linked ? ` This device will stop syncing with "${now.name}".` : ""} Only continue if this profile is yours.`, "Use this profile", false);
-      if (!yes) return;
-      const { ok } = await connect(code, name);
+      const s = await api("GET", "api/stats");
+      const own = Object.keys(s.days || {}).length || (s.rewards || []).length;
+      const how = await askHow(name, own, now.linked ? now.name : "");
+      if (!how) return;
+      // its latest progress has to be safe in the old profile before it goes from here
+      if (how === "replace" && now.linked && !(await sync())) throw new Error(`Couldn't save the latest progress to "${now.name}" first, so nothing was changed. ${problem}`);
+      const { ok } = await connect(code, name, how === "replace");
       ok ? toast(`Synced with ${name} ✓`) : toast(problem || "Couldn't sync yet. It will try again.", true);
     } catch (e) { fail(e); }
+  }
+
+  /** → "replace", "combine" or null */
+  function askHow(name, own, old) {
+    const stop = old ? ` This device will stop syncing with "${old}".` : "";
+    if (!own) return confirmBox(`Use the profile "${name}" here?`, `Your progress from it will show up on this device.${stop} Only continue if this profile is yours.`, "Use this profile", false).then(yes => yes && "combine");
+    return modal(`<h2>Use the profile "${esc(name)}" here?</h2>
+      <p class="muted">This device already has progress of its own.${esc(stop)} What should happen to it?</p>
+      <p class="muted"><b>Replace it:</b> this device will match "${esc(name)}". ${old ? `The old progress stays in "${esc(old)}", if you have its code.` : "The progress that's only on this device is erased."} Your decks stay.</p>
+      <p class="muted"><b>Combine:</b> this device's progress is added to "${esc(name)}", on all your devices. This can't be undone.</p>
+      <div class="actions" style="flex-wrap:wrap"><button class="btn" data-close>Cancel</button><button class="btn" data-close="combine">Combine</button>
+        <button class="btn btn-primary" data-close="replace">Replace it</button></div>`);
   }
 
   async function signOut(s) {
