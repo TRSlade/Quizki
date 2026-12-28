@@ -1,0 +1,16 @@
+# Quizki sync server. Deployed by .github/workflows/sync-server.yml, which fills in database_id.
+name = "quizki-sync"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quizki-sync"
+database_id = "DATABASE_ID"
+
+# per IP address; generous, because a whole class can share one school address
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 600, period = 60 }

@@ -352,7 +352,7 @@ const Engine = (() => {
   function addReward(kind, type, streak) {
     if (!["tree", "animal", "gust", "xp"].includes(kind) || !type || String(type).length > 16) throw httpError(400, "That reward isn't valid.");
     const items = (col.meta.rewards || []).slice();
-    items.push({ kind, type: String(type), streak: Math.max(0, +streak || 0), date: Sched.dayKey(Date.now()), id: `${Date.now()}-${items.length}` });
+    items.push({ kind, type: String(type), streak: Math.max(0, +streak || 0), date: Sched.dayKey(Date.now()), id: `${Date.now()}-${items.length}-${Math.random().toString(36).slice(2, 7)}` });
     trimRewards(items);
     Store.putMeta("rewards", items);
     return items.length;
@@ -425,7 +425,7 @@ const Engine = (() => {
 
   return {
     ready, deckList, createDeck, renameDeck, deleteDeck, addNote, deckNotes, updateNote, deleteNote, studyItems,
-    setStar, nextReview, answerReview, undo, saveLearn, logActivity, addReward, trimRewards, saveLayout, cleanLayout, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
+    setStar, nextReview, answerReview, undo, clearUndo: () => { undoStack.length = 0; }, saveLearn, logActivity, addReward, trimRewards, saveLayout, cleanLayout, stats, saveMedia, ensureDeck, deckAndChildren, deckByName,
     httpError, notetypes: () => [...col.notetypes.values()],
     learnState: did => (col.meta.learn || {})[did] || {},
   };

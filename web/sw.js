@@ -8,7 +8,7 @@ const SHELL = __SHELL__;                 // app files, filled in by web/build_si
 const CACHE = "quizki-shell-" + VERSION;
 
 importScripts("vendor/sql-wasm.js", "vendor/jszip.min.js", "vendor/fzstd.js",
-  "engine/store.js", "engine/render.js", "engine/sched.js", "engine/apkg.js", "engine/engine.js");
+  "engine/store.js", "engine/render.js", "engine/sched.js", "engine/apkg.js", "engine/engine.js", "engine/cloud.js");
 
 const BASE = self.registration.scope; // e.g. https://user.github.io/Quizki/
 
@@ -123,6 +123,11 @@ async function route(req, path, url) {
   }
   if (is("GET", /^progress$/)) return Apkg.progress();
   if (is("POST", /^progress$/)) return Apkg.mergeProgress(await body(req), Engine);
+  if (is("GET", /^profile$/)) return Cloud.status();
+  if (is("POST", /^profile\/link$/)) { const b = await body(req); return Cloud.link(String(b.code || ""), String(b.name || "")); }
+  if (is("POST", /^profile\/unlink$/)) return Cloud.unlink();
+  if (is("POST", /^profile\/collect$/)) return Cloud.collect(!!(await body(req)).pull);
+  if (is("POST", /^profile\/apply$/)) return Cloud.apply(await body(req));
   if (is("POST", /^import$/)) {
     const fd = await req.formData(), f = fd.get("file");
     const name = (f && f.name || "").toLowerCase();

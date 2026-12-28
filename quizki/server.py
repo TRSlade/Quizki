@@ -10,6 +10,7 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
+from .cloud import Cloud
 from .core import Engine, load_settings, save_settings
 from .shared import SHARED, build_index
 
@@ -19,6 +20,7 @@ STATIC = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB uploads (big .apkg decks)
 engine = Engine()
+cloud = Cloud(engine)
 
 
 def body() -> dict:
@@ -281,6 +283,34 @@ def upload_media():
     f = request.files["file"]
     name = engine.save_media(f.filename or "image.png", f.read())
     return jsonify(name=name, url=f"/media/{name}")
+
+
+# ---------------------------------------------------------------- profile sync (the page talks to the sync server)
+
+@app.get("/api/profile")
+def get_profile():
+    return jsonify(cloud.status())
+
+
+@app.post("/api/profile/link")
+def link_profile():
+    b = body()
+    return jsonify(cloud.link(str(b.get("code", "")), str(b.get("name", ""))))
+
+
+@app.post("/api/profile/unlink")
+def unlink_profile():
+    return jsonify(cloud.unlink())
+
+
+@app.post("/api/profile/collect")
+def collect_profile():
+    return jsonify(cloud.collect(bool(body().get("pull"))))
+
+
+@app.post("/api/profile/apply")
+def apply_profile():
+    return jsonify(cloud.apply(body()))
 
 
 # ---------------------------------------------------------------- AnkiWeb sync

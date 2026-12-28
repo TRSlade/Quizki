@@ -378,7 +378,7 @@ class Engine:
         with self.lock:
             items = list(self.col.get_config(REWARDS_KEY, []) or [])
             items.append({"kind": kind, "type": typ, "streak": max(0, int(streak)),
-                          "date": self.today().isoformat(), "id": f"{int(time.time() * 1000)}-{len(items)}"})
+                          "date": self.today().isoformat(), "id": f"{int(time.time() * 1000)}-{len(items)}-{os.urandom(3).hex()}"})
             self.col.set_config(REWARDS_KEY, trim_rewards(items))
             return len(items)
 
