@@ -211,6 +211,33 @@ const tests = {
   "desktop and web": async () => { const b = web(); await b.ready(); b.addDeck(); await takingTurns(await desktop("d2"), b); },
   "web and web": async () => { const [a, b] = [web(), web()]; for (const d of [a, b]) { await d.ready(); d.addDeck(); } await takingTurns(a, b); },
 
+  "a new profile keeps the progress already on the device": async () => {
+    const mine = async d => ({ learn: await d.learn(), cards: await d.cards(), stats: await d.stats() });
+    const old = web(); await old.ready(); old.addDeck();
+    await Promise.all([old, await desktop("d3")].map(async a => {
+      await a.saveLearn({ levels: mk(a, { 0: 2, 1: 1, 2: 2 }), opts: { types: "mixed", dir: "front" }, rounds: 4 }, 12);
+      for (const r of [4, 3, 1]) await a.review(r);
+      await a.reward("tree", "oak"); await a.reward("xp", "30"); await a.layout({ "1:t1": [10, 20] });
+      const before = await mine(a), code = await newProfile();
+      await a.link(code); await sync(a, code);
+      assert.deepEqual(await mine(a), before, "creating a profile changes nothing here");
+
+      const b = web(); await b.ready(); b.addDeck(); // a new device gets all of it
+      await b.link(code); await sync(b, code);
+      assert.deepEqual([await levels(b), await b.cards()], [await levels(a), await a.cards()]);
+      const [x, y] = [before.stats, await b.stats()];
+      assert.deepEqual([y.today, y.streak, y.rewards.map(r => r.type), y.layout], [x.today, x.streak, x.rewards.map(r => r.type), x.layout]);
+
+      const c = web(); await c.ready(); c.addDeck(); // one that has its own progress keeps that too
+      await c.saveLearn({ levels: mk(c, { 1: 2, 4: 1 }) }); await c.reward("animal", "fox");
+      await c.link(code); await sync(c, code); await sync(a, code);
+      for (const d of [a, c]) {
+        assert.deepEqual(await levels(d), { 0: 2, 1: 2, 2: 2, 4: 1 });
+        assert.deepEqual((await d.stats()).rewards.map(r => r.type).sort(), ["30", "fox", "oak"]);
+      }
+    }));
+  },
+
   "progress waits for its deck, and survives deleting it": async () => {
     const [a, b] = [web(), web()], code = await newProfile();
     await a.ready(); await b.ready(); a.addDeck();
